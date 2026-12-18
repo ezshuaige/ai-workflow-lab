@@ -1,0 +1,13 @@
+{
+  "siteName": "AI Workflow Lab",
+  "tagline": "Practical AI tool comparisons, hands-on workflows, and free utilities.",
+  "description": "Independent, hands-on guides to AI tools, practical prompt workflows, and lightweight free utilities built for everyday creators and builders.",
+  "siteUrl": "https://example.pages.dev",
+  "language": "en",
+  "author": {
+    "name": "Alex Zhang",
+    "role": "AI Workflow Researcher & Builder",
+    "bio": "Testing AI tools, search visibility, and practical automation workflows to separate real productivity gains from hype."
+  },
+  "gaMeasurementId": ""
+}
