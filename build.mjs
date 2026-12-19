@@ -246,7 +246,35 @@ function gaSnippet() {
   </script>`;
 }
 
-function renderLayout({ title, description, canonicalPath, schemaList = [], content }) {
+function estimateReadMinutes(text) {
+  const words = String(text || "")
+    .replace(/[`#>*_\-\[\]()]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  return Math.max(1, Math.round(words / 220));
+}
+
+function getInitials(name = "") {
+  return (
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((s) => s[0]?.toUpperCase() || "")
+      .join("") || "AL"
+  );
+}
+
+function renderLayout({
+  title,
+  description,
+  canonicalPath,
+  schemaList = [],
+  content,
+  wide = false,
+  showProgress = false,
+}) {
   const fullTitle =
     canonicalPath === "/" ? `${config.siteName} — ${title}` : `${title} | ${config.siteName}`;
   const canonicalUrl = `${SITE_URL}${canonicalPath}`;
@@ -256,6 +284,15 @@ function renderLayout({ title, description, canonicalPath, schemaList = [], cont
         `<script type="application/ld+json">${JSON.stringify(obj)}</script>`
     )
     .join("\n  ");
+
+  const navCurrent = (href) => {
+    if (href === "/") {
+      return canonicalPath === "/" || canonicalPath.startsWith("/posts/")
+        ? ' aria-current="page"'
+        : "";
+    }
+    return canonicalPath.startsWith(href) ? ' aria-current="page"' : "";
+  };
 
   return `<!doctype html>
 <html lang="${escapeHtml(config.language)}">
@@ -270,25 +307,41 @@ function renderLayout({ title, description, canonicalPath, schemaList = [], cont
   <meta property="og:description" content="${escapeHtml(description)}">
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
   <meta name="twitter:card" content="summary">
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
+  <script>
+    (function(){try{var t=localStorage.getItem('theme');if(!t){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+  </script>
   <link rel="stylesheet" href="/assets/styles.css">
   ${schemaHtml}${gaSnippet()}
 </head>
 <body>
+  ${showProgress ? '<div class="reading-progress" id="readingProgress" aria-hidden="true"></div>' : ""}
   <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="/">${escapeHtml(config.siteName)}</a>
-      <nav class="site-nav" aria-label="Main navigation">
-        <a href="/">Articles</a>
-        <a href="/tools/">Tools</a>
-        <a href="/about/">About</a>
-      </nav>
+    <div class="container${wide ? " container--wide" : ""} header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/><circle cx="16.5" cy="16.5" r="1.5" fill="var(--accent)" stroke="none"/></svg>
+        </span>
+        <span>${escapeHtml(config.siteName)}</span>
+      </a>
+      <div class="header-right">
+        <nav class="site-nav" aria-label="Main navigation">
+          <a href="/"${navCurrent("/")}><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Articles</a>
+          <a href="/tools/"${navCurrent("/tools/")}><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8" y2="10.01"/><line x1="12" y1="10" x2="12" y2="10.01"/><line x1="16" y1="10" x2="16" y2="10.01"/><line x1="8" y1="14" x2="8" y2="14.01"/><line x1="12" y1="14" x2="12" y2="14.01"/><line x1="16" y1="14" x2="16" y2="14.01"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16" y2="18.01"/></svg>Tools</a>
+          <a href="/about/"${navCurrent("/about/")}><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>About</a>
+        </nav>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme" title="Toggle light/dark mode">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+        </button>
+      </div>
     </div>
   </header>
-  <main class="container">
+  <main class="container${wide ? " container--wide" : ""}">
     ${content}
   </main>
   <footer class="site-footer">
-    <div class="container footer-inner">
+    <div class="container${wide ? " container--wide" : ""} footer-inner">
       <div>&copy; ${new Date().getFullYear()} ${escapeHtml(config.siteName)}. Built for clarity, speed, and open web research.</div>
       <div class="footer-links">
         <a href="/about/">About</a>
@@ -298,6 +351,10 @@ function renderLayout({ title, description, canonicalPath, schemaList = [], cont
       </div>
     </div>
   </footer>
+  <button class="back-to-top" id="backToTop" type="button" aria-label="Back to top" title="Back to top">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 15l-6-6-6 6"/></svg>
+  </button>
+  <script src="/assets/app.js" defer></script>
 </body>
 </html>`;
 }
@@ -329,6 +386,7 @@ function loadPosts() {
       category: meta.category || "AI Guides",
       tldr: meta.tldr || "",
       faq: Array.isArray(meta.faq) ? meta.faq : [],
+      readMinutes: estimateReadMinutes(body),
       html,
       toc,
     };
@@ -352,30 +410,93 @@ function build() {
   const sitemapUrls = [];
 
   // 1. Homepage
+  const categories = Array.from(new Set(posts.map((p) => p.category)));
+  const filterBarHtml =
+    categories.length > 1
+      ? `<div class="filter-bar" role="group" aria-label="Filter articles by category">
+          <button type="button" class="filter-pill is-active" data-filter="all" aria-pressed="true">All (${posts.length})</button>
+          ${categories
+            .map((cat) => {
+              const count = posts.filter((p) => p.category === cat).length;
+              return `<button type="button" class="filter-pill" data-filter="${escapeHtml(cat)}" aria-pressed="false">${escapeHtml(cat)} (${count})</button>`;
+            })
+            .join("")}
+        </div>`
+      : "";
+
   const homeContent = `
     <section class="hero">
-      <h1>${escapeHtml(config.siteName)}</h1>
-      <p>${escapeHtml(config.tagline)}</p>
+      <div class="hero-copy">
+        <div class="hero-kicker mono">Field Notes &amp; First-Hand Audits</div>
+        <h1>${escapeHtml(config.siteName)}</h1>
+        <p>First-hand AI agent quota audits, token-cost measurements, and workflow guardrails documented directly from real session logs.</p>
+        <div class="hero-notes mono">
+          <span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Tested on real logs</span>
+          <span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Updated ${today}</span>
+        </div>
+        <div class="hero-actions">
+          <a class="btn btn--primary" href="#guides">Read field notes <span aria-hidden="true">↓</span></a>
+          <a class="btn" href="/tools/token-cost-calculator/">Token Cost Calculator <span aria-hidden="true">→</span></a>
+        </div>
+      </div>
+      <div class="hero-stage" id="heroStage" aria-hidden="true">
+        <div class="notebook-3d" id="notebook3d">
+          <div class="sheet-3d sheet-3d--back"></div>
+          <div class="sheet-3d sheet-3d--mid"></div>
+          <div class="sheet-3d sheet-3d--front">
+            <div class="sheet-head mono">
+              <span>NOTE #01 · AUDIT</span>
+              <span class="sheet-tag">VERIFIED</span>
+            </div>
+            <div>
+              <div class="sheet-metric">-62% Calls</div>
+              <div class="sheet-caption">Measured agent tool-call overhead after guardrail rules.</div>
+            </div>
+            <div class="sheet-bars mono">
+              <div class="sheet-bar-row">
+                <span>Before</span>
+                <div class="sheet-bar-track"><div class="sheet-bar-fill" style="width: 92%"></div></div>
+              </div>
+              <div class="sheet-bar-row">
+                <span>After</span>
+                <div class="sheet-bar-track"><div class="sheet-bar-fill sheet-bar-fill--accent" style="width: 35%"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
-    <h2 class="section-title">Latest Guides &amp; Comparisons</h2>
+    <div class="section-head" id="guides">
+      <h2 class="section-title">Latest Field Notes &amp; Comparisons</h2>
+      ${filterBarHtml}
+    </div>
     <div class="card-list">
       ${posts
         .map(
-          (p) => `
-        <article class="card">
-          <div class="card-meta"><span class="badge">${escapeHtml(p.category)}</span>Updated ${escapeHtml(p.updated)}</div>
+          (p, idx) => `
+        <article class="card${idx === 0 ? " card--featured" : ""}" data-category="${escapeHtml(p.category)}">
+          <div class="card-meta">
+            ${idx === 0 ? '<span class="badge badge--featured">Lead Audit</span>' : ""}
+            <span class="badge">${escapeHtml(p.category)}</span>
+            <span class="card-meta-item mono">${escapeHtml(p.updated)}</span>
+            <span class="card-meta-item mono"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>${p.readMinutes} min</span>
+          </div>
           <h2><a href="${p.urlPath}">${escapeHtml(p.title)}</a></h2>
           <p>${escapeHtml(p.description)}</p>
+          <div class="card-cta">Read note <span class="arrow" aria-hidden="true">→</span></div>
         </article>`
         )
         .join("")}
     </div>
-    <h2 class="section-title">Free AI Micro-Tools</h2>
+    <div class="section-head">
+      <h2 class="section-title">Browser Utilities</h2>
+    </div>
     <div class="card-list">
       <article class="card">
-        <div class="card-meta"><span class="badge">Free Utility</span>Interactive Calculator</div>
+        <div class="card-meta"><span class="badge">Local Utility</span><span class="mono">Runs 100% in browser</span></div>
         <h3><a href="/tools/token-cost-calculator/">LLM Token &amp; API Cost Calculator</a></h3>
-        <p>Estimate prompt token counts and compare input/output API costs across major AI models directly in your browser.</p>
+        <p>Estimate English &amp; CJK prompt token counts, compare real model pricing presets, and inspect input vs. output API spend.</p>
+        <div class="card-cta">Open calculator <span class="arrow" aria-hidden="true">→</span></div>
       </article>
     </div>
   `;
@@ -422,10 +543,10 @@ function build() {
             <h2>Frequently Asked Questions</h2>
             ${post.faq
               .map(
-                (item) => `<div class="faq-item">
-                  <h3>${escapeHtml(item.q)}</h3>
-                  <p>${renderInline(item.a)}</p>
-                </div>`
+                (item, idx) => `<details class="faq-item"${idx === 0 ? " open" : ""}>
+                  <summary>${escapeHtml(item.q)}</summary>
+                  <div class="faq-answer"><p>${renderInline(item.a)}</p></div>
+                </details>`
               )
               .join("")}
           </section>`
@@ -479,29 +600,41 @@ function build() {
       });
     }
 
-    const articleContent = `
-      <div class="breadcrumb"><a href="/">Home</a> / ${escapeHtml(post.category)}</div>
+    const hasToc = post.toc.length > 0;
+    const articleBody = `
+      <div class="breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <span>${escapeHtml(post.category)}</span></div>
       <article>
         <header class="article-header">
           <h1>${escapeHtml(post.title)}</h1>
           <div class="article-meta">
             <span>By <strong>${escapeHtml(config.author.name)}</strong></span>
-            <span>Published: ${escapeHtml(post.date)}</span>
-            <span>Last updated: ${escapeHtml(post.updated)}</span>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="mono">Updated ${escapeHtml(post.updated)}</span>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="mono">${post.readMinutes} min read</span>
           </div>
         </header>
         ${tldrHtml}
-        ${tocHtml}
         <div class="prose">
           ${post.html}
         </div>
         ${faqHtml}
         <aside class="author-box">
-          <strong>About ${escapeHtml(config.author.name)}</strong>
-          <p>${escapeHtml(config.author.bio)}</p>
+          <div class="author-avatar" aria-hidden="true">${escapeHtml(getInitials(config.author.name))}</div>
+          <div>
+            <strong>About ${escapeHtml(config.author.name)}</strong>
+            <p>${escapeHtml(config.author.bio)}</p>
+          </div>
         </aside>
       </article>
     `;
+
+    const articleContent = hasToc
+      ? `<div class="article-layout">
+          <div class="article-main">${articleBody}</div>
+          <aside class="article-aside">${tocHtml}</aside>
+        </div>`
+      : articleBody;
 
     writeFileSafe(
       path.join(DIST_DIR, "posts", post.slug, "index.html"),
@@ -511,6 +644,8 @@ function build() {
         canonicalPath: post.urlPath,
         schemaList,
         content: articleContent,
+        wide: hasToc,
+        showProgress: true,
       })
     );
     sitemapUrls.push({ loc: `${SITE_URL}${post.urlPath}`, lastmod: post.updated });
@@ -518,15 +653,17 @@ function build() {
 
   // 3. Tools index page
   const toolsIndexContent = `
-    <section class="hero">
+    <section class="hero hero--compact">
+      <div class="hero-kicker mono">Local Utilities</div>
       <h1>Free AI Micro-Tools</h1>
-      <p>Fast, browser-based utilities with zero sign-up required.</p>
+      <p>Fast, browser-based utilities built from our own workflow audits—zero sign-up and zero server uploads.</p>
     </section>
     <div class="card-list">
       <article class="card">
-        <div class="card-meta"><span class="badge">Free Utility</span>Updated ${today}</div>
+        <div class="card-meta"><span class="badge">Local Utility</span><span class="mono">Updated ${today}</span></div>
         <h2><a href="/tools/token-cost-calculator/">LLM Token &amp; API Cost Calculator</a></h2>
         <p>Paste any prompt or draft to estimate token count and monthly API cost across popular LLM pricing tiers.</p>
+        <div class="card-cta">Open calculator <span class="arrow" aria-hidden="true">→</span></div>
       </article>
     </div>
   `;
@@ -557,44 +694,72 @@ function build() {
         Paste your prompt below to estimate English and CJK token counts and calculate per-request and monthly API costs instantly.
       </div>
       <section class="tool-panel">
+        <div class="tool-toolbar">
+          <div class="preset-group" role="group" aria-label="Model pricing presets">
+            <button type="button" class="preset-btn is-active" data-in="0.15" data-out="0.60">GPT-4o mini</button>
+            <button type="button" class="preset-btn" data-in="0.30" data-out="2.50">Gemini 2.5 Flash</button>
+            <button type="button" class="preset-btn" data-in="3.00" data-out="15.00">Claude Sonnet</button>
+            <button type="button" class="preset-btn" data-in="0.27" data-out="1.10">DeepSeek V3</button>
+          </div>
+          <div class="tool-actions">
+            <button type="button" class="preset-btn" id="loadSampleBtn">Load sample</button>
+            <button type="button" class="preset-btn" id="clearPromptBtn">Clear</button>
+          </div>
+        </div>
         <div class="tool-field">
-          <label for="promptInput">Paste your prompt or sample text</label>
+          <label for="promptInput"><span>Paste your prompt or sample text</span><span class="mono" id="wordCount">0 words</span></label>
           <textarea id="promptInput" rows="6" placeholder="Paste any prompt, system instruction, or article draft here..."></textarea>
         </div>
         <div class="tool-grid">
           <div class="tool-field">
-            <label for="inputPrice">Input price ($ per 1M tokens)</label>
-            <input id="inputPrice" type="number" step="0.01" min="0" value="0.50">
+            <label for="inputPrice">Input price ($ / 1M tokens)</label>
+            <input id="inputPrice" type="number" step="0.01" min="0" value="0.15">
           </div>
           <div class="tool-field">
-            <label for="outputTokens">Expected output tokens</label>
+            <label for="outputPrice">Output price ($ / 1M tokens)</label>
+            <input id="outputPrice" type="number" step="0.01" min="0" value="0.60">
+          </div>
+          <div class="tool-field">
+            <label for="outputTokens"><span>Expected output tokens</span><span class="mono" id="outTokensBadge">600</span></label>
             <input id="outputTokens" type="number" step="50" min="0" value="600">
+            <input id="outputTokensRange" type="range" min="0" max="8000" step="50" value="600" aria-label="Expected output tokens slider">
           </div>
           <div class="tool-field">
-            <label for="outputPrice">Output price ($ per 1M tokens)</label>
-            <input id="outputPrice" type="number" step="0.01" min="0" value="2.00">
-          </div>
-          <div class="tool-field">
-            <label for="monthlyCalls">Requests per month</label>
+            <label for="monthlyCalls"><span>Requests per month</span><span class="mono" id="callsBadge">1,000</span></label>
             <input id="monthlyCalls" type="number" step="100" min="1" value="1000">
+            <input id="monthlyCallsRange" type="range" min="100" max="50000" step="100" value="1000" aria-label="Requests per month slider">
           </div>
         </div>
         <div class="tool-stats">
           <div class="stat-card">
             <div class="stat-label">Characters</div>
-            <div class="stat-value" id="charCount">0</div>
+            <div class="stat-value mono" id="charCount">0</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Estimated Input Tokens</div>
-            <div class="stat-value" id="tokenCount">0</div>
+            <div class="stat-value mono" id="tokenCount">0</div>
           </div>
           <div class="stat-card">
             <div class="stat-label">Cost per Request</div>
-            <div class="stat-value" id="reqCost">$0.0000</div>
+            <div class="stat-value mono" id="reqCost">$0.0000</div>
           </div>
-          <div class="stat-card">
+          <div class="stat-card stat-card--accent">
             <div class="stat-label">Estimated Monthly Cost</div>
-            <div class="stat-value" id="monthlyCost">$0.00</div>
+            <div class="stat-value mono" id="monthlyCost">$0.00</div>
+          </div>
+        </div>
+        <div class="cost-breakdown">
+          <div class="cost-breakdown-head">
+            <strong>Input vs. Output Cost Split</strong>
+            <span class="mono" id="splitSummary">Input 0% · Output 100%</span>
+          </div>
+          <div class="cost-bar-track" aria-hidden="true">
+            <div class="cost-bar-in" id="inBar" style="width: 0%"></div>
+            <div class="cost-bar-out" id="outBar" style="width: 100%"></div>
+          </div>
+          <div class="cost-legend">
+            <span><span class="legend-dot" style="background: var(--text)"></span>Input: <strong class="mono" id="inMonthly">$0.00</strong>/mo</span>
+            <span><span class="legend-dot" style="background: var(--accent)"></span>Output: <strong class="mono" id="outMonthly">$0.00</strong>/mo</span>
           </div>
         </div>
       </section>
@@ -610,14 +775,14 @@ function build() {
       </div>
       <section class="faq-section">
         <h2>Frequently Asked Questions</h2>
-        <div class="faq-item">
-          <h3>Is my pasted text sent to any server?</h3>
-          <p>No. All token estimates and cost calculations run 100% locally in your browser using JavaScript.</p>
-        </div>
-        <div class="faq-item">
-          <h3>Why do actual billed tokens differ slightly from estimates?</h3>
-          <p>Each model provider uses its own tokenizer vocabulary. This calculator gives a fast planning estimate within roughly 10–15% of exact billed tokens.</p>
-        </div>
+        <details class="faq-item" open>
+          <summary>Is my pasted text sent to any server?</summary>
+          <div class="faq-answer"><p>No. All token estimates and cost calculations run 100% locally in your browser using JavaScript.</p></div>
+        </details>
+        <details class="faq-item">
+          <summary>Why do actual billed tokens differ slightly from estimates?</summary>
+          <div class="faq-answer"><p>Each model provider uses its own tokenizer vocabulary. This calculator gives a fast planning estimate within roughly 10–15% of exact billed tokens.</p></div>
+        </details>
       </section>
     </article>
     <script>
@@ -625,13 +790,54 @@ function build() {
         text: document.getElementById('promptInput'),
         inPrice: document.getElementById('inputPrice'),
         outTokens: document.getElementById('outputTokens'),
+        outTokensRange: document.getElementById('outputTokensRange'),
+        outTokensBadge: document.getElementById('outTokensBadge'),
         outPrice: document.getElementById('outputPrice'),
         calls: document.getElementById('monthlyCalls'),
+        callsRange: document.getElementById('monthlyCallsRange'),
+        callsBadge: document.getElementById('callsBadge'),
+        wordCount: document.getElementById('wordCount'),
         charCount: document.getElementById('charCount'),
         tokenCount: document.getElementById('tokenCount'),
         reqCost: document.getElementById('reqCost'),
-        monthlyCost: document.getElementById('monthlyCost')
+        monthlyCost: document.getElementById('monthlyCost'),
+        inBar: document.getElementById('inBar'),
+        outBar: document.getElementById('outBar'),
+        inMonthly: document.getElementById('inMonthly'),
+        outMonthly: document.getElementById('outMonthly'),
+        splitSummary: document.getElementById('splitSummary')
       };
+      const presetBtns = Array.from(document.querySelectorAll('.preset-btn[data-in]'));
+      presetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          presetBtns.forEach((b) => b.classList.remove('is-active'));
+          btn.classList.add('is-active');
+          els.inPrice.value = btn.getAttribute('data-in');
+          els.outPrice.value = btn.getAttribute('data-out');
+          update();
+        });
+      });
+      [els.inPrice, els.outPrice].forEach((el) => {
+        el.addEventListener('input', () => {
+          presetBtns.forEach((b) => b.classList.remove('is-active'));
+        });
+      });
+      document.getElementById('loadSampleBtn').addEventListener('click', () => {
+        els.text.value = "You are an AI workflow researcher auditing an agent's tool-call efficiency. Analyze the attached session log, group redundant shell commands and repeated file reads, and output a concise JSON summary with estimated token savings and top 3 actionable guardrails.";
+        update();
+      });
+      document.getElementById('clearPromptBtn').addEventListener('click', () => {
+        els.text.value = '';
+        update();
+      });
+      els.outTokensRange.addEventListener('input', () => {
+        els.outTokens.value = els.outTokensRange.value;
+        update();
+      });
+      els.callsRange.addEventListener('input', () => {
+        els.calls.value = els.callsRange.value;
+        update();
+      });
       function estimateTokens(str) {
         if (!str) return 0;
         const cjk = (str.match(/[\\u4e00-\\u9fff\\u3040-\\u30ff\\uac00-\\ud7af]/g) || []).length;
@@ -640,16 +846,34 @@ function build() {
       }
       function update() {
         const text = els.text.value;
+        const words = text.trim() ? text.trim().split(/\\s+/).length : 0;
         const inTokens = estimateTokens(text);
         const outTokens = Math.max(0, Number(els.outTokens.value) || 0);
         const inPrice = Math.max(0, Number(els.inPrice.value) || 0);
         const outPrice = Math.max(0, Number(els.outPrice.value) || 0);
         const calls = Math.max(1, Number(els.calls.value) || 1);
-        const costPerReq = (inTokens / 1e6) * inPrice + (outTokens / 1e6) * outPrice;
+        els.outTokensRange.value = Math.min(8000, outTokens);
+        els.callsRange.value = Math.min(50000, calls);
+        els.outTokensBadge.textContent = outTokens.toLocaleString();
+        els.callsBadge.textContent = calls.toLocaleString();
+        els.wordCount.textContent = words.toLocaleString() + (words === 1 ? ' word' : ' words');
+        const inCostReq = (inTokens / 1e6) * inPrice;
+        const outCostReq = (outTokens / 1e6) * outPrice;
+        const costPerReq = inCostReq + outCostReq;
+        const totalMonthly = costPerReq * calls;
+        const inMo = inCostReq * calls;
+        const outMo = outCostReq * calls;
+        const inPct = totalMonthly > 0 ? Math.round((inMo / totalMonthly) * 100) : 0;
+        const outPct = totalMonthly > 0 ? 100 - inPct : 0;
         els.charCount.textContent = text.length.toLocaleString();
         els.tokenCount.textContent = inTokens.toLocaleString();
         els.reqCost.textContent = '$' + costPerReq.toFixed(4);
-        els.monthlyCost.textContent = '$' + (costPerReq * calls).toFixed(2);
+        els.monthlyCost.textContent = '$' + totalMonthly.toFixed(2);
+        els.inMonthly.textContent = '$' + inMo.toFixed(2);
+        els.outMonthly.textContent = '$' + outMo.toFixed(2);
+        els.inBar.style.width = inPct + '%';
+        els.outBar.style.width = outPct + '%';
+        els.splitSummary.textContent = 'Input ' + inPct + '% · Output ' + outPct + '%';
       }
       ['input', 'change'].forEach((evt) => {
         [els.text, els.inPrice, els.outTokens, els.outPrice, els.calls].forEach((el) => el.addEventListener(evt, update));
@@ -690,11 +914,17 @@ function build() {
         <article class="prose">
           <h1>About ${escapeHtml(config.siteName)}</h1>
           <p>${escapeHtml(config.description)}</p>
+          <h2>What We Actually Test</h2>
+          <ul>
+            <li><strong>Agent token &amp; quota audits:</strong> Measuring real tool-call counts, shell overhead, and context bloat from actual session logs rather than guessing from marketing docs.</li>
+            <li><strong>Practical workflow guardrails:</strong> Documenting before-and-after rule changes with reproducible numbers so builders can cut wasted tokens and retries.</li>
+            <li><strong>Lightweight browser utilities:</strong> Building fast, client-side tools (like our Token &amp; API Cost Calculator) directly from needs uncovered during audits.</li>
+          </ul>
           <h2>Editorial Standards</h2>
           <ul>
-            <li><strong>Hands-on testing first:</strong> Every workflow and comparison is verified directly rather than recycled from press releases.</li>
-            <li><strong>Clear structure:</strong> Every guide leads with a concise takeaway, structured comparison tables, and clear limitations.</li>
-            <li><strong>Transparent updates:</strong> Pages display exact last-updated dates so readers and search engines know when data was checked.</li>
+            <li><strong>Hands-on logs first:</strong> Every workflow and comparison is verified directly rather than recycled from press releases.</li>
+            <li><strong>Clear structure:</strong> Every note leads with a concise takeaway, structured comparison tables, and clear limitations.</li>
+            <li><strong>Transparent dates:</strong> Pages display exact last-updated dates so readers and search engines know when measurements were taken.</li>
           </ul>
           <h2>Author</h2>
           <p><strong>${escapeHtml(config.author.name)}</strong> — ${escapeHtml(config.author.role)}. ${escapeHtml(config.author.bio)}</p>
