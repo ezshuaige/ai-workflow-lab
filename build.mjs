@@ -280,13 +280,21 @@ function getInitials(name = "") {
   );
 }
 
+function formatDate(iso = "") {
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return String(iso);
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const idx = Number(m[2]) - 1;
+  return `${months[idx] || m[2]} ${Number(m[3])}, ${m[1]}`;
+}
+
 function renderLayout({
   title,
   description,
   canonicalPath,
   schemaList = [],
   content,
-  wide = false,
+  reading = false,
   showProgress = false,
 }) {
   const fullTitle =
@@ -300,8 +308,8 @@ function renderLayout({
     .join("\n  ");
 
   const navCurrent = (href) => {
-    if (href === "/") {
-      return canonicalPath === "/" || canonicalPath.startsWith("/posts/")
+    if (href === "/articles/") {
+      return canonicalPath === "/articles/" || canonicalPath.startsWith("/posts/")
         ? ' aria-current="page"'
         : "";
     }
@@ -331,7 +339,7 @@ function renderLayout({
 <body>
   ${showProgress ? '<div class="reading-progress" id="readingProgress" aria-hidden="true"></div>' : ""}
   <header class="site-header">
-    <div class="container${wide ? " container--wide" : ""} header-inner">
+    <div class="container header-inner">
       <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 9h8M8 13h5M8 17h3"/><circle cx="16.5" cy="16.5" r="1.5" fill="var(--accent)" stroke="none"/></svg>
@@ -340,9 +348,9 @@ function renderLayout({
       </a>
       <div class="header-right">
         <nav class="site-nav" aria-label="Main navigation">
-          <a href="/"${navCurrent("/")}><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>Articles</a>
-          <a href="/tools/"${navCurrent("/tools/")}><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="10" x2="8" y2="10.01"/><line x1="12" y1="10" x2="12" y2="10.01"/><line x1="16" y1="10" x2="16" y2="10.01"/><line x1="8" y1="14" x2="8" y2="14.01"/><line x1="12" y1="14" x2="12" y2="14.01"/><line x1="16" y1="14" x2="16" y2="14.01"/><line x1="8" y1="18" x2="12" y2="18"/><line x1="16" y1="18" x2="16" y2="18.01"/></svg>Tools</a>
-          <a href="/about/"${navCurrent("/about/")}><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>About</a>
+          <a href="/articles/"${navCurrent("/articles/")}>Articles</a>
+          <a href="/tools/"${navCurrent("/tools/")}>Tools</a>
+          <a href="/about/"${navCurrent("/about/")}>About</a>
         </nav>
         <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme" title="Toggle light/dark mode">
           <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
@@ -351,13 +359,15 @@ function renderLayout({
       </div>
     </div>
   </header>
-  <main class="container${wide ? " container--wide" : ""}">
+  <main class="container${reading ? " container--reading" : ""}">
     ${content}
   </main>
   <footer class="site-footer">
-    <div class="container${wide ? " container--wide" : ""} footer-inner">
-      <div>&copy; ${new Date().getFullYear()} ${escapeHtml(config.siteName)}. Built for clarity, speed, and open web research.</div>
+    <div class="container footer-inner">
+      <div>&copy; ${new Date().getFullYear()} ${escapeHtml(config.siteName)}. First-hand AI workflow audits &amp; open tools.</div>
       <div class="footer-links">
+        <a href="/articles/">Articles</a>
+        <a href="/tools/">Tools</a>
         <a href="/about/">About</a>
         <a href="/privacy/">Privacy</a>
         <a href="/sitemap.xml">Sitemap</a>
@@ -423,96 +433,112 @@ function build() {
   const today = new Date().toISOString().slice(0, 10);
   const sitemapUrls = [];
 
-  // 1. Homepage
+  // 1. Homepage (Curated front page: Hero + Lead Audit + Recent Rows + Utility Spotlight — zero duplication)
   const categories = Array.from(new Set(posts.map((p) => p.category)));
-  const filterBarHtml =
-    categories.length > 1
-      ? `<div class="filter-bar" role="group" aria-label="Filter articles by category">
-          <button type="button" class="filter-pill is-active" data-filter="all" aria-pressed="true">All (${posts.length})</button>
-          ${categories
-            .map((cat) => {
-              const count = posts.filter((p) => p.category === cat).length;
-              return `<button type="button" class="filter-pill" data-filter="${escapeHtml(cat)}" aria-pressed="false">${escapeHtml(cat)} (${count})</button>`;
-            })
-            .join("")}
-        </div>`
+  const latestUpdate = posts[0]?.updated || today;
+  const leadPost = posts[0];
+  const recentPosts = posts.slice(1, 7);
+  const HOME_RECENT_CAP = 7; // 1 lead + 6 recent rows
+
+  function renderEditorialRow(p, includeSearchData = false) {
+    const searchAttr = includeSearchData
+      ? ` data-search="${escapeHtml(`${p.title} ${p.description} ${p.category}`)}"`
+      : "";
+    return `
+      <article class="editorial-row" data-category="${escapeHtml(p.category)}"${searchAttr}>
+        <div class="row-meta">
+          <time class="row-date" datetime="${escapeHtml(p.updated)}">${escapeHtml(formatDate(p.updated))}</time>
+          <span class="tag">${escapeHtml(p.category)}</span>
+          <span class="row-readtime mono">${p.readMinutes} min read</span>
+        </div>
+        <div class="row-main">
+          <h3 class="row-title"><a href="${p.urlPath}">${escapeHtml(p.title)}</a></h3>
+          <p class="row-desc">${escapeHtml(p.description)}</p>
+        </div>
+        <span class="row-arrow" aria-hidden="true">→</span>
+      </article>`;
+  }
+
+  const leadSectionHtml = leadPost
+    ? `
+      <article class="lead-story">
+        <div class="lead-copy">
+          <div class="meta-line">
+            <span class="tag accent">Latest Audit</span>
+            <time datetime="${escapeHtml(leadPost.updated)}">${escapeHtml(formatDate(leadPost.updated))}</time>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span class="mono">${leadPost.readMinutes} min read</span>
+          </div>
+          <h3 class="lead-title"><a href="${leadPost.urlPath}">${escapeHtml(leadPost.title)}</a></h3>
+          <p class="lead-desc">${escapeHtml(leadPost.description)}</p>
+          <span class="lead-cta" aria-hidden="true">Read full audit →</span>
+        </div>
+        <div class="lead-visual" aria-hidden="true">
+          <img class="lead-visual-art" src="/assets/images/theme/lead-prism.webp" alt="" width="1152" height="864" loading="lazy" decoding="async">
+          <div class="lead-visual-top mono">
+            <span>NOTE ${String(posts.length).padStart(2, "0")}</span>
+            <span class="lead-visual-badge">${escapeHtml(leadPost.category)}</span>
+          </div>
+          <div class="lead-visual-card">
+            <div class="lead-visual-label">Key Takeaway</div>
+            <div class="lead-visual-quote">${escapeHtml(leadPost.tldr || leadPost.description)}</div>
+          </div>
+        </div>
+      </article>`
+    : "";
+
+  const recentListHtml =
+    recentPosts.length > 0
+      ? `<div class="editorial-list">${recentPosts.map((p) => renderEditorialRow(p, false)).join("")}</div>`
+      : "";
+
+  const archiveOverflowHtml =
+    posts.length > HOME_RECENT_CAP
+      ? `<div class="archive-cta-bar"><a class="pill-subtle" href="/articles/">Browse all ${posts.length} field notes →</a></div>`
       : "";
 
   const homeContent = `
-    <section class="hero">
-      <div class="hero-copy">
-        <div class="hero-kicker mono">Field Notes &amp; First-Hand Audits</div>
-        <h1>${escapeHtml(config.siteName)}</h1>
-        <p>First-hand AI agent quota audits, token-cost measurements, and workflow guardrails documented directly from real session logs.</p>
-        <div class="hero-notes mono">
-          <span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>Tested on real logs</span>
-          <span><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Updated ${today}</span>
+    <section class="hero-stage" id="heroStage">
+      <img class="hero-art" id="heroArtImg" src="/assets/images/theme/hero-glass.webp" alt="" width="1344" height="756" decoding="async" fetchpriority="high" aria-hidden="true">
+      <canvas class="hero-canvas" id="heroArtCanvas" aria-hidden="true"></canvas>
+      <div class="hero-veil" aria-hidden="true"></div>
+      <div class="hero-inner">
+        <div class="hero-eyebrow">
+          <span class="hero-eyebrow-dot" aria-hidden="true"></span>
+          <span>Independent AI Research · Updated ${escapeHtml(formatDate(latestUpdate))}</span>
         </div>
+        <h1 class="hero-h1">Field notes on <span class="hero-grad">real AI workflows.</span></h1>
+        <p class="hero-lead">First-hand agent quota audits, token-cost measurements, and workflow guardrails — documented directly from live session logs, never marketing claims.</p>
         <div class="hero-actions">
-          <a class="btn btn--primary" href="#guides">Read field notes <span aria-hidden="true">↓</span></a>
-          <a class="btn" href="/tools/token-cost-calculator/">Token Cost Calculator <span aria-hidden="true">→</span></a>
-        </div>
-      </div>
-      <div class="hero-stage" id="heroStage" aria-hidden="true">
-        <div class="notebook-3d" id="notebook3d">
-          <div class="sheet-3d sheet-3d--back"></div>
-          <div class="sheet-3d sheet-3d--mid"></div>
-          <div class="sheet-3d sheet-3d--front">
-            <div class="sheet-head mono">
-              <span>NOTE #01 · AUDIT</span>
-              <span class="sheet-tag">VERIFIED</span>
-            </div>
-            <div>
-              <div class="sheet-metric">-62% Calls</div>
-              <div class="sheet-caption">Measured agent tool-call overhead after guardrail rules.</div>
-            </div>
-            <div class="sheet-bars mono">
-              <div class="sheet-bar-row">
-                <span>Before</span>
-                <div class="sheet-bar-track"><div class="sheet-bar-fill" style="width: 92%"></div></div>
-              </div>
-              <div class="sheet-bar-row">
-                <span>After</span>
-                <div class="sheet-bar-track"><div class="sheet-bar-fill sheet-bar-fill--accent" style="width: 35%"></div></div>
-              </div>
-            </div>
-          </div>
+          <a class="pill-primary" href="${leadPost ? leadPost.urlPath : "/articles/"}">Read latest audit →</a>
+          <a class="pill-glass" href="/tools/token-cost-calculator/">Token Cost Calculator</a>
         </div>
       </div>
     </section>
-    <div class="section-head" id="guides">
-      <h2 class="section-title">Latest Field Notes &amp; Comparisons</h2>
-      ${filterBarHtml}
-    </div>
-    <div class="card-list">
-      ${posts
-        .map(
-          (p, idx) => `
-        <article class="card${idx === 0 ? " card--featured" : ""}" data-category="${escapeHtml(p.category)}">
-          <div class="card-meta">
-            ${idx === 0 ? '<span class="badge badge--featured">Lead Audit</span>' : ""}
-            <span class="badge">${escapeHtml(p.category)}</span>
-            <span class="card-meta-item mono">${escapeHtml(p.updated)}</span>
-            <span class="card-meta-item mono"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>${p.readMinutes} min</span>
-          </div>
-          <h2><a href="${p.urlPath}">${escapeHtml(p.title)}</a></h2>
-          <p>${escapeHtml(p.description)}</p>
-          <div class="card-cta">Read note <span class="arrow" aria-hidden="true">→</span></div>
-        </article>`
-        )
-        .join("")}
-    </div>
-    <div class="section-head">
-      <h2 class="section-title">Browser Utilities</h2>
-    </div>
-    <div class="card-list">
-      <article class="card">
-        <div class="card-meta"><span class="badge">Local Utility</span><span class="mono">Runs 100% in browser</span></div>
-        <h3><a href="/tools/token-cost-calculator/">LLM Token &amp; API Cost Calculator</a></h3>
-        <p>Estimate English &amp; CJK prompt token counts, compare real model pricing presets, and inspect input vs. output API spend.</p>
-        <div class="card-cta">Open calculator <span class="arrow" aria-hidden="true">→</span></div>
-      </article>
-    </div>
+
+    <section aria-labelledby="latest-heading">
+      <div class="section-bar">
+        <h2 id="latest-heading">Latest Field Notes</h2>
+        <a class="section-more" href="/articles/">All articles (${posts.length}) →</a>
+      </div>
+      ${leadSectionHtml}
+      ${recentListHtml}
+      ${archiveOverflowHtml}
+    </section>
+
+    <section class="utility-spotlight" aria-labelledby="tool-spotlight-heading">
+      <img class="utility-art" src="/assets/images/theme/utility-ribbon.webp" alt="" width="1344" height="756" loading="lazy" decoding="async" aria-hidden="true">
+      <div class="utility-veil" aria-hidden="true"></div>
+      <div class="utility-copy">
+        <div class="utility-kicker">Free Local Utility</div>
+        <h2 id="tool-spotlight-heading">LLM Token &amp; API Cost Calculator</h2>
+        <p>Estimate English &amp; CJK prompt token counts, switch real pricing presets across GPT-4o mini, Gemini 2.5 Flash, Claude Sonnet, and DeepSeek V3, and inspect input vs. output spend.</p>
+        <div class="utility-actions">
+          <a class="pill-primary" href="/tools/token-cost-calculator/">Open Calculator →</a>
+          <span class="utility-note">100% browser-only · zero uploads</span>
+        </div>
+      </div>
+    </section>
   `;
 
   writeFileSafe(
@@ -534,6 +560,64 @@ function build() {
     })
   );
   sitemapUrls.push({ loc: `${SITE_URL}/`, lastmod: today });
+
+  // 1b. Dedicated Scalable Articles Archive Page (/articles/)
+  const archiveFilterHtml =
+    categories.length > 1
+      ? `<div class="seg-tabs" role="group" aria-label="Filter articles by category">
+          <button type="button" class="seg-tab is-active" data-filter="all" aria-pressed="true">All (${posts.length})</button>
+          ${categories
+            .map((cat) => {
+              const count = posts.filter((p) => p.category === cat).length;
+              return `<button type="button" class="seg-tab" data-filter="${escapeHtml(cat)}" aria-pressed="false">${escapeHtml(cat)} (${count})</button>`;
+            })
+            .join("")}
+        </div>`
+      : `<div class="seg-tabs" role="group" aria-label="Article categories">
+          <button type="button" class="seg-tab is-active" data-filter="all" aria-pressed="true">All (${posts.length})</button>
+        </div>`;
+
+  const articlesArchiveContent = `
+    <header class="page-header">
+      <h1>All Field Notes</h1>
+      <p>Every hands-on AI workflow audit, quota benchmark, and comparison note — searchable by topic and filterable by category.</p>
+    </header>
+    <div class="archive-controls">
+      <div class="search-box">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input class="search-input" id="archiveSearch" type="search" placeholder="Search notes by keyword or tool…" aria-label="Search field notes">
+      </div>
+      ${archiveFilterHtml}
+    </div>
+    <div class="archive-status mono" id="archiveStatus">Showing ${posts.length} of ${posts.length} field notes</div>
+    <div class="editorial-list" id="archiveList">
+      ${posts.map((p) => renderEditorialRow(p, true)).join("")}
+    </div>
+    <div class="archive-empty" id="archiveEmpty" hidden>No field notes match that filter. Try clearing your search query.</div>
+    <div class="archive-cta-bar">
+      <button type="button" class="pill-subtle" id="archiveLoadMore" hidden>Show more notes</button>
+    </div>
+  `;
+
+  writeFileSafe(
+    path.join(DIST_DIR, "articles", "index.html"),
+    renderLayout({
+      title: "All Field Notes",
+      description: `Complete archive of first-hand AI workflow audits, quota measurements, and engineering notes from ${config.siteName}.`,
+      canonicalPath: "/articles/",
+      schemaList: [
+        {
+          "@context": "https://schema.org",
+          "@type": "CollectionPage",
+          name: `All Field Notes — ${config.siteName}`,
+          url: `${SITE_URL}/articles/`,
+          description: `Complete archive of hands-on AI workflow audits and notes from ${config.siteName}.`,
+        },
+      ],
+      content: articlesArchiveContent,
+    })
+  );
+  sitemapUrls.push({ loc: `${SITE_URL}/articles/`, lastmod: latestUpdate });
 
   // 2. Article pages
   for (const post of posts) {
@@ -589,9 +673,10 @@ function build() {
       "@type": "BreadcrumbList",
       itemListElement: [
         { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: "Articles", item: `${SITE_URL}/articles/` },
         {
           "@type": "ListItem",
-          position: 2,
+          position: 3,
           name: post.title,
           item: `${SITE_URL}${post.urlPath}`,
         },
@@ -616,14 +701,14 @@ function build() {
 
     const hasToc = post.toc.length > 0;
     const articleBody = `
-      <div class="breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <span>${escapeHtml(post.category)}</span></div>
+      <div class="breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <a href="/articles/">Articles</a> <span aria-hidden="true">/</span> <span>${escapeHtml(post.category)}</span></div>
       <article>
         <header class="article-header">
           <h1>${escapeHtml(post.title)}</h1>
           <div class="article-meta">
             <span>By <strong>${escapeHtml(config.author.name)}</strong></span>
             <span class="meta-sep" aria-hidden="true">·</span>
-            <span class="mono">Updated ${escapeHtml(post.updated)}</span>
+            <time datetime="${escapeHtml(post.updated)}">Updated ${escapeHtml(formatDate(post.updated))}</time>
             <span class="meta-sep" aria-hidden="true">·</span>
             <span class="mono">${post.readMinutes} min read</span>
           </div>
@@ -640,6 +725,9 @@ function build() {
             <p>${escapeHtml(config.author.bio)}</p>
           </div>
         </aside>
+        <div class="article-back">
+          <a class="section-more" href="/articles/">← Back to all field notes</a>
+        </div>
       </article>
     `;
 
@@ -658,7 +746,7 @@ function build() {
         canonicalPath: post.urlPath,
         schemaList,
         content: articleContent,
-        wide: hasToc,
+        reading: !hasToc,
         showProgress: true,
       })
     );
@@ -667,19 +755,21 @@ function build() {
 
   // 3. Tools index page
   const toolsIndexContent = `
-    <section class="hero hero--compact">
-      <div class="hero-kicker mono">Local Utilities</div>
+    <header class="page-header">
       <h1>Free AI Micro-Tools</h1>
-      <p>Fast, browser-based utilities built from our own workflow audits—zero sign-up and zero server uploads.</p>
-    </section>
-    <div class="card-list">
-      <article class="card">
-        <div class="card-meta"><span class="badge">Local Utility</span><span class="mono">Updated ${today}</span></div>
+      <p>Fast, browser-only utilities built directly from bottlenecks uncovered during our AI workflow audits — zero sign-up and zero server uploads.</p>
+    </header>
+    <section class="tools-grid">
+      <article class="tool-card">
+        <div class="meta-line" style="margin-bottom:0">
+          <span class="tag ok">100% Local</span>
+          <span class="mono">Updated ${escapeHtml(formatDate(today))}</span>
+        </div>
         <h2><a href="/tools/token-cost-calculator/">LLM Token &amp; API Cost Calculator</a></h2>
-        <p>Paste any prompt or draft to estimate token count and monthly API cost across popular LLM pricing tiers.</p>
-        <div class="card-cta">Open calculator <span class="arrow" aria-hidden="true">→</span></div>
+        <p>Paste any English or CJK prompt to estimate token counts, switch real pricing presets (GPT-4o mini, Gemini 2.5 Flash, Claude Sonnet, DeepSeek V3), and inspect input vs. output monthly API spend.</p>
+        <span class="tool-card-foot" aria-hidden="true">Open calculator →</span>
       </article>
-    </div>
+    </section>
   `;
   writeFileSafe(
     path.join(DIST_DIR, "tools", "index.html"),
@@ -694,89 +784,95 @@ function build() {
 
   // 4. Interactive Mini-Tool page (Tool-based SEO example)
   const toolPageContent = `
-    <div class="breadcrumb"><a href="/">Home</a> / <a href="/tools/">Tools</a> / Token &amp; Cost Calculator</div>
+    <div class="breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <a href="/tools/">Tools</a> <span aria-hidden="true">/</span> <span>Token &amp; Cost Calculator</span></div>
     <article>
       <header class="article-header">
         <h1>LLM Token &amp; API Cost Calculator</h1>
         <div class="article-meta">
-          <span>Free browser-only tool (your text never leaves your device)</span>
-          <span>Updated: ${today}</span>
+          <span class="tag ok">Runs 100% locally</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span>Your text never leaves your device</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <time datetime="${today}">Updated ${escapeHtml(formatDate(today))}</time>
         </div>
       </header>
       <div class="tldr-box">
         <strong>How it works</strong>
         Paste your prompt below to estimate English and CJK token counts and calculate per-request and monthly API costs instantly.
       </div>
-      <section class="tool-panel">
-        <div class="tool-toolbar">
-          <div class="preset-group" role="group" aria-label="Model pricing presets">
-            <button type="button" class="preset-btn is-active" data-in="0.15" data-out="0.60">GPT-4o mini</button>
-            <button type="button" class="preset-btn" data-in="0.30" data-out="2.50">Gemini 2.5 Flash</button>
-            <button type="button" class="preset-btn" data-in="3.00" data-out="15.00">Claude Sonnet</button>
-            <button type="button" class="preset-btn" data-in="0.27" data-out="1.10">DeepSeek V3</button>
-          </div>
-          <div class="tool-actions">
-            <button type="button" class="preset-btn" id="loadSampleBtn">Load sample</button>
-            <button type="button" class="preset-btn" id="clearPromptBtn">Clear</button>
-          </div>
-        </div>
-        <div class="tool-field">
-          <label for="promptInput"><span>Paste your prompt or sample text</span><span class="mono" id="wordCount">0 words</span></label>
-          <textarea id="promptInput" rows="6" placeholder="Paste any prompt, system instruction, or article draft here..."></textarea>
-        </div>
-        <div class="tool-grid">
-          <div class="tool-field">
-            <label for="inputPrice">Input price ($ / 1M tokens)</label>
-            <input id="inputPrice" type="number" step="0.01" min="0" value="0.15">
+      <div class="tool-workspace">
+        <img class="tool-workspace-art" src="/assets/images/theme/lead-prism.webp" alt="" width="1152" height="864" loading="lazy" decoding="async" aria-hidden="true">
+        <section class="tool-panel">
+          <div class="tool-toolbar">
+            <div class="seg-tabs preset-group" role="group" aria-label="Model pricing presets">
+              <button type="button" class="seg-tab preset-btn is-active" data-in="0.15" data-out="0.60">GPT-4o mini</button>
+              <button type="button" class="seg-tab preset-btn" data-in="0.30" data-out="2.50">Gemini 2.5 Flash</button>
+              <button type="button" class="seg-tab preset-btn" data-in="3.00" data-out="15.00">Claude Sonnet</button>
+              <button type="button" class="seg-tab preset-btn" data-in="0.27" data-out="1.10">DeepSeek V3</button>
+            </div>
+            <div class="tool-actions">
+              <button type="button" class="tool-action-btn" id="loadSampleBtn">Load sample</button>
+              <button type="button" class="tool-action-btn" id="clearPromptBtn">Clear</button>
+            </div>
           </div>
           <div class="tool-field">
-            <label for="outputPrice">Output price ($ / 1M tokens)</label>
-            <input id="outputPrice" type="number" step="0.01" min="0" value="0.60">
+            <label for="promptInput"><span>Paste your prompt or sample text</span><span class="mono" id="wordCount">0 words</span></label>
+            <textarea id="promptInput" rows="6" placeholder="Paste any prompt, system instruction, or article draft here..."></textarea>
           </div>
-          <div class="tool-field">
-            <label for="outputTokens"><span>Expected output tokens</span><span class="mono" id="outTokensBadge">600</span></label>
-            <input id="outputTokens" type="number" step="50" min="0" value="600">
-            <input id="outputTokensRange" type="range" min="0" max="8000" step="50" value="600" aria-label="Expected output tokens slider">
+          <div class="tool-grid">
+            <div class="tool-field">
+              <label for="inputPrice">Input price ($ / 1M tokens)</label>
+              <input id="inputPrice" type="number" step="0.01" min="0" value="0.15">
+            </div>
+            <div class="tool-field">
+              <label for="outputPrice">Output price ($ / 1M tokens)</label>
+              <input id="outputPrice" type="number" step="0.01" min="0" value="0.60">
+            </div>
+            <div class="tool-field">
+              <label for="outputTokens"><span>Expected output tokens</span><span class="mono" id="outTokensBadge">600</span></label>
+              <input id="outputTokens" type="number" step="50" min="0" value="600">
+              <input id="outputTokensRange" type="range" min="0" max="8000" step="50" value="600" aria-label="Expected output tokens slider">
+            </div>
+            <div class="tool-field">
+              <label for="monthlyCalls"><span>Requests per month</span><span class="mono" id="callsBadge">1,000</span></label>
+              <input id="monthlyCalls" type="number" step="100" min="1" value="1000">
+              <input id="monthlyCallsRange" type="range" min="100" max="50000" step="100" value="1000" aria-label="Requests per month slider">
+            </div>
           </div>
-          <div class="tool-field">
-            <label for="monthlyCalls"><span>Requests per month</span><span class="mono" id="callsBadge">1,000</span></label>
-            <input id="monthlyCalls" type="number" step="100" min="1" value="1000">
-            <input id="monthlyCallsRange" type="range" min="100" max="50000" step="100" value="1000" aria-label="Requests per month slider">
+          <div class="tool-stats">
+            <div class="stat-card">
+              <div class="stat-label">Characters</div>
+              <div class="stat-value mono" id="charCount">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Estimated Input Tokens</div>
+              <div class="stat-value mono" id="tokenCount">0</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-label">Cost per Request</div>
+              <div class="stat-value mono" id="reqCost">$0.0000</div>
+            </div>
+            <div class="stat-card stat-card--accent">
+              <div class="stat-label">Estimated Monthly Cost</div>
+              <div class="stat-value mono" id="monthlyCost">$0.00</div>
+            </div>
           </div>
-        </div>
-        <div class="tool-stats">
-          <div class="stat-card">
-            <div class="stat-label">Characters</div>
-            <div class="stat-value mono" id="charCount">0</div>
+          <div class="cost-breakdown">
+            <div class="cost-breakdown-head">
+              <strong>Input vs. Output Cost Split</strong>
+              <span class="mono" id="splitSummary">Input 0% · Output 100%</span>
+            </div>
+            <div class="cost-bar-track" aria-hidden="true">
+              <div class="cost-bar-in" id="inBar" style="width: 0%"></div>
+              <div class="cost-bar-out" id="outBar" style="width: 100%"></div>
+            </div>
+            <div class="cost-legend">
+              <span><span class="legend-dot" style="background: #5b3df5"></span>Input: <strong class="mono" id="inMonthly">$0.00</strong>/mo</span>
+              <span><span class="legend-dot" style="background: #c084fc"></span>Output: <strong class="mono" id="outMonthly">$0.00</strong>/mo</span>
+            </div>
           </div>
-          <div class="stat-card">
-            <div class="stat-label">Estimated Input Tokens</div>
-            <div class="stat-value mono" id="tokenCount">0</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-label">Cost per Request</div>
-            <div class="stat-value mono" id="reqCost">$0.0000</div>
-          </div>
-          <div class="stat-card stat-card--accent">
-            <div class="stat-label">Estimated Monthly Cost</div>
-            <div class="stat-value mono" id="monthlyCost">$0.00</div>
-          </div>
-        </div>
-        <div class="cost-breakdown">
-          <div class="cost-breakdown-head">
-            <strong>Input vs. Output Cost Split</strong>
-            <span class="mono" id="splitSummary">Input 0% · Output 100%</span>
-          </div>
-          <div class="cost-bar-track" aria-hidden="true">
-            <div class="cost-bar-in" id="inBar" style="width: 0%"></div>
-            <div class="cost-bar-out" id="outBar" style="width: 100%"></div>
-          </div>
-          <div class="cost-legend">
-            <span><span class="legend-dot" style="background: var(--text)"></span>Input: <strong class="mono" id="inMonthly">$0.00</strong>/mo</span>
-            <span><span class="legend-dot" style="background: var(--accent)"></span>Output: <strong class="mono" id="outMonthly">$0.00</strong>/mo</span>
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
       <div class="prose">
         <h2 id="how-tokens-are-estimated">How Token Estimation Works</h2>
         <p>Most modern large language models use subword tokenizers (such as BPE). As a practical rule of thumb: <strong>1 English word is roughly 1.3 tokens</strong> (about 4 characters per token), while <strong>Chinese, Japanese, and Korean characters typically average 1.5 to 2 tokens per character</strong> depending on the tokenizer.</p>
@@ -924,6 +1020,7 @@ function build() {
       title: "About",
       description: `About ${config.siteName} and ${config.author.name}.`,
       canonicalPath: "/about/",
+      reading: true,
       content: `
         <article class="prose">
           <h1>About ${escapeHtml(config.siteName)}</h1>
@@ -954,10 +1051,11 @@ function build() {
       title: "Privacy Policy",
       description: `Privacy policy for ${config.siteName}.`,
       canonicalPath: "/privacy/",
+      reading: true,
       content: `
         <article class="prose">
           <h1>Privacy Policy</h1>
-          <p>Last updated: ${today}</p>
+          <p>Last updated: ${escapeHtml(formatDate(today))}</p>
           <p>${escapeHtml(config.siteName)} is a static informational website. Our browser-based tools run locally on your device and do not send your pasted inputs to our servers.</p>
           <p>We may use privacy-friendly analytics (such as Cloudflare Web Analytics or Google Analytics) to understand aggregate page traffic and improve content quality.</p>
         </article>
