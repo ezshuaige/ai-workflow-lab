@@ -213,6 +213,19 @@ function renderMarkdown(md) {
       continue;
     }
 
+    // Standalone image block: ![caption](/assets/...)
+    const imgMatch = line.trim().match(/^!\[([^\]]*)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)$/);
+    if (imgMatch) {
+      const alt = escapeHtml(imgMatch[1].trim());
+      const src = escapeHtml(imgMatch[2].trim());
+      const caption = alt ? `<figcaption>${alt}</figcaption>` : "";
+      out.push(
+        `<figure class="prose-figure"><img src="${src}" alt="${alt}" loading="lazy" decoding="async" />${caption}</figure>`
+      );
+      i++;
+      continue;
+    }
+
     // Paragraph
     const paraLines = [];
     while (
@@ -221,6 +234,7 @@ function renderMarkdown(md) {
       !lines[i].trim().startsWith("#") &&
       !lines[i].trim().startsWith(">") &&
       !lines[i].trim().startsWith("```") &&
+      !/^!\[([^\]]*)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)$/.test(lines[i].trim()) &&
       !/^\s*[-*]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i])
     ) {
