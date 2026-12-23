@@ -280,6 +280,20 @@ function getInitials(name = "") {
   );
 }
 
+function escapeXml(str = "") {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&apos;");
+}
+
+function toRfc822(iso = "") {
+  const d = new Date(`${iso}T00:00:00Z`);
+  return Number.isNaN(d.getTime()) ? new Date().toUTCString() : d.toUTCString();
+}
+
 function formatDate(iso = "") {
   const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return String(iso);
@@ -292,6 +306,7 @@ function renderLayout({
   title,
   description,
   canonicalPath,
+  imagePath = "/assets/images/theme/hero-glass.webp",
   schemaList = [],
   content,
   reading = false,
@@ -300,6 +315,7 @@ function renderLayout({
   const fullTitle =
     canonicalPath === "/" ? `${config.siteName} — ${title}` : `${title} | ${config.siteName}`;
   const canonicalUrl = `${SITE_URL}${canonicalPath}`;
+  const ogImageUrl = imagePath.startsWith("http") ? imagePath : `${SITE_URL}${imagePath}`;
   const schemaHtml = schemaList
     .map(
       (obj) =>
@@ -325,10 +341,16 @@ function renderLayout({
   <meta name="description" content="${escapeHtml(description)}">
   <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
   <meta property="og:type" content="${canonicalPath.startsWith("/posts/") ? "article" : "website"}">
+  <meta property="og:site_name" content="${escapeHtml(config.siteName)}">
   <meta property="og:title" content="${escapeHtml(fullTitle)}">
   <meta property="og:description" content="${escapeHtml(description)}">
   <meta property="og:url" content="${escapeHtml(canonicalUrl)}">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content="${escapeHtml(ogImageUrl)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${escapeHtml(fullTitle)}">
+  <meta name="twitter:description" content="${escapeHtml(description)}">
+  <meta name="twitter:image" content="${escapeHtml(ogImageUrl)}">
+  <link rel="alternate" type="application/rss+xml" title="${escapeHtml(config.siteName)} RSS Feed" href="${SITE_URL}/rss.xml">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <script>
     (function(){try{var t=localStorage.getItem('theme');if(!t){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
@@ -371,6 +393,7 @@ function renderLayout({
         <a href="/about/">About</a>
         <a href="/privacy/">Privacy</a>
         <a href="/sitemap.xml">Sitemap</a>
+        <a href="/rss.xml">RSS</a>
         <a href="/llms.txt">llms.txt</a>
       </div>
     </div>
@@ -400,6 +423,8 @@ function loadPosts() {
     const raw = fs.readFileSync(path.join(POSTS_DIR, file), "utf8");
     const { meta, body } = parseFrontmatter(raw);
     const { html, toc } = renderMarkdown(body);
+    const firstImgMatch = body.match(/^!\[[^\]]*\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)$/m);
+    const image = meta.image || (firstImgMatch ? firstImgMatch[1] : "/assets/images/theme/hero-glass.webp");
     return {
       slug,
       urlPath: `/posts/${slug}/`,
@@ -409,6 +434,7 @@ function loadPosts() {
       updated: meta.updated || meta.date || new Date().toISOString().slice(0, 10),
       category: meta.category || "AI Guides",
       tldr: meta.tldr || "",
+      image,
       faq: Array.isArray(meta.faq) ? meta.faq : [],
       readMinutes: estimateReadMinutes(body),
       html,
@@ -431,11 +457,14 @@ function build() {
 
   const posts = loadPosts();
   const today = new Date().toISOString().slice(0, 10);
+  const TOOLS_LASTMOD = "2026-12-23";
+  const STATIC_TRUST_LASTMOD = "2026-12-22";
   const sitemapUrls = [];
 
   // 1. Homepage (Curated front page: Hero + Lead Audit + Recent Rows + Utility Spotlight — zero duplication)
   const categories = Array.from(new Set(posts.map((p) => p.category)));
   const latestUpdate = posts[0]?.updated || today;
+  const homeLastmod = latestUpdate > TOOLS_LASTMOD ? latestUpdate : TOOLS_LASTMOD;
   const leadPost = posts[0];
   const recentPosts = posts.slice(1, 7);
   const HOME_RECENT_CAP = 7; // 1 lead + 6 recent rows
@@ -532,7 +561,7 @@ function build() {
       <div class="utility-copy">
         <div class="utility-kicker">Free Local Utility</div>
         <h2 id="tool-spotlight-heading">LLM Token &amp; API Cost Calculator</h2>
-        <p>Estimate English &amp; CJK prompt token counts, switch real pricing presets across GPT-4o mini, Gemini 2.5 Flash, Claude Sonnet, and DeepSeek V3, and inspect input vs. output spend.</p>
+        <p>Estimate English &amp; CJK prompt token counts, switch verified December 2026 presets across GPT-6.3 Astra, Claude Opus/Sonnet 5.6, Gemini 4 Carbon/Neon/Hydrogen, and DeepSeek V4, and inspect input vs. output spend.</p>
         <div class="utility-actions">
           <a class="pill-primary" href="/tools/token-cost-calculator/">Open Calculator →</a>
           <span class="utility-note">100% browser-only · zero uploads</span>
@@ -559,7 +588,7 @@ function build() {
       content: homeContent,
     })
   );
-  sitemapUrls.push({ loc: `${SITE_URL}/`, lastmod: today });
+  sitemapUrls.push({ loc: `${SITE_URL}/`, lastmod: homeLastmod });
 
   // 1b. Dedicated Scalable Articles Archive Page (/articles/)
   const archiveFilterHtml =
@@ -650,11 +679,13 @@ function build() {
           </section>`
         : "";
 
+    const postImageUrl = post.image.startsWith("http") ? post.image : `${SITE_URL}${post.image}`;
     const articleSchema = {
       "@context": "https://schema.org",
       "@type": "Article",
       headline: post.title,
       description: post.description,
+      image: [postImageUrl],
       datePublished: post.date,
       dateModified: post.updated,
       author: {
@@ -699,6 +730,40 @@ function build() {
       });
     }
 
+    const relatedPosts = posts
+      .filter((p) => p.slug !== post.slug)
+      .sort((a, b) => {
+        const aSame = a.category === post.category ? 0 : 1;
+        const bSame = b.category === post.category ? 0 : 1;
+        if (aSame !== bSame) return aSame - bSame;
+        return a.date < b.date ? 1 : -1;
+      })
+      .slice(0, 3);
+
+    const relatedHtml = `
+        <section class="related-notes" aria-labelledby="related-heading">
+          <div class="related-head">
+            <h2 id="related-heading">Continue Reading</h2>
+            <a class="section-more" href="/articles/">All notes →</a>
+          </div>
+          <div class="related-grid">
+            ${relatedPosts
+              .map(
+                (r) => `<a class="related-card" href="${r.urlPath}">
+              <div class="related-meta"><span class="tag">${escapeHtml(r.category)}</span><span class="mono">${escapeHtml(formatDate(r.updated))}</span></div>
+              <h3>${escapeHtml(r.title)}</h3>
+              <p>${escapeHtml(r.description)}</p>
+            </a>`
+              )
+              .join("")}
+            <a class="related-card related-card--tool" href="/tools/token-cost-calculator/">
+              <div class="related-meta"><span class="tag ok">Free Tool</span><span class="mono">2026 Models</span></div>
+              <h3>LLM Token &amp; API Cost Calculator</h3>
+              <p>Estimate prompt tokens and compare Dec 2026 API rates across GPT-6.3 Astra, Claude 5.6, Gemini 4, and DeepSeek V4.</p>
+            </a>
+          </div>
+        </section>`;
+
     const hasToc = post.toc.length > 0;
     const articleBody = `
       <div class="breadcrumb"><a href="/">Home</a> <span aria-hidden="true">/</span> <a href="/articles/">Articles</a> <span aria-hidden="true">/</span> <span>${escapeHtml(post.category)}</span></div>
@@ -725,6 +790,7 @@ function build() {
             <p>${escapeHtml(config.author.bio)}</p>
           </div>
         </aside>
+        ${relatedHtml}
         <div class="article-back">
           <a class="section-more" href="/articles/">← Back to all field notes</a>
         </div>
@@ -744,6 +810,7 @@ function build() {
         title: post.title,
         description: post.description,
         canonicalPath: post.urlPath,
+        imagePath: post.image,
         schemaList,
         content: articleContent,
         reading: !hasToc,
@@ -763,10 +830,10 @@ function build() {
       <article class="tool-card">
         <div class="meta-line" style="margin-bottom:0">
           <span class="tag ok">100% Local</span>
-          <span class="mono">Updated ${escapeHtml(formatDate(today))}</span>
+          <span class="mono">Updated ${escapeHtml(formatDate(TOOLS_LASTMOD))}</span>
         </div>
         <h2><a href="/tools/token-cost-calculator/">LLM Token &amp; API Cost Calculator</a></h2>
-        <p>Paste any English or CJK prompt to estimate token counts, switch real pricing presets (GPT-4o mini, Gemini 2.5 Flash, Claude Sonnet, DeepSeek V3), and inspect input vs. output monthly API spend.</p>
+        <p>Paste any English or CJK prompt to estimate token counts, switch verified December 2026 presets (GPT-6.3 Astra, GPT-6.2 Sol, Claude 5.6, Gemini 4, DeepSeek V4), and inspect input vs. output monthly API spend.</p>
         <span class="tool-card-foot" aria-hidden="true">Open calculator →</span>
       </article>
     </section>
@@ -780,7 +847,7 @@ function build() {
       content: toolsIndexContent,
     })
   );
-  sitemapUrls.push({ loc: `${SITE_URL}/tools/`, lastmod: today });
+  sitemapUrls.push({ loc: `${SITE_URL}/tools/`, lastmod: TOOLS_LASTMOD });
 
   // 4. Interactive Mini-Tool page (Tool-based SEO example)
   const toolPageContent = `
@@ -793,27 +860,58 @@ function build() {
           <span class="meta-sep" aria-hidden="true">·</span>
           <span>Your text never leaves your device</span>
           <span class="meta-sep" aria-hidden="true">·</span>
-          <time datetime="${today}">Updated ${escapeHtml(formatDate(today))}</time>
+          <time datetime="${TOOLS_LASTMOD}">Updated ${escapeHtml(formatDate(TOOLS_LASTMOD))}</time>
         </div>
       </header>
       <div class="tldr-box">
         <strong>How it works</strong>
-        Paste your prompt below to estimate English and CJK token counts and calculate per-request and monthly API costs instantly.
+        Paste your prompt below to estimate English and CJK token counts and calculate per-request and monthly API costs across December 2026 flagship and budget models (GPT-6, Claude 5, Gemini 4, DeepSeek V4).
       </div>
       <div class="tool-workspace">
         <img class="tool-workspace-art" src="/assets/images/theme/lead-prism.webp" alt="" width="1152" height="864" loading="lazy" decoding="async" aria-hidden="true">
         <section class="tool-panel">
           <div class="tool-toolbar">
-            <div class="seg-tabs preset-group" role="group" aria-label="Model pricing presets">
-              <button type="button" class="seg-tab preset-btn is-active" data-in="0.15" data-out="0.60">GPT-4o mini</button>
-              <button type="button" class="seg-tab preset-btn" data-in="0.30" data-out="2.50">Gemini 2.5 Flash</button>
-              <button type="button" class="seg-tab preset-btn" data-in="3.00" data-out="15.00">Claude Sonnet</button>
-              <button type="button" class="seg-tab preset-btn" data-in="0.27" data-out="1.10">DeepSeek V3</button>
+            <div class="seg-tabs preset-group" role="group" aria-label="Quick model presets">
+              <button type="button" class="seg-tab preset-btn is-active" data-preset="gpt-6.3-astra">GPT-6.3 Astra</button>
+              <button type="button" class="seg-tab preset-btn" data-preset="claude-sonnet-5-6">Claude Sonnet 5.6</button>
+              <button type="button" class="seg-tab preset-btn" data-preset="gemini-4-neon">Gemini 4 Neon</button>
+              <button type="button" class="seg-tab preset-btn" data-preset="deepseek-v4.1-flash-peak">DeepSeek V4.1 Flash</button>
             </div>
             <div class="tool-actions">
               <button type="button" class="tool-action-btn" id="loadSampleBtn">Load sample</button>
               <button type="button" class="tool-action-btn" id="clearPromptBtn">Clear</button>
             </div>
+          </div>
+          <div class="tool-field" style="margin-bottom: 14px;">
+            <label for="modelPreset"><span>All model presets (Dec 2026 official rates)</span><span class="mono" id="presetNote">Cached in $0.40 · Batch 50% off</span></label>
+            <select id="modelPreset" aria-label="Select LLM model pricing preset">
+              <optgroup label="OpenAI (GPT-6 Family, Standard &lt;272K)">
+                <option value="gpt-6.3-astra" data-in="8.00" data-out="40.00" data-note="Cached in $0.40 · Batch 50% off" selected>GPT-6.3 Astra — $8.00 / $40.00 per 1M</option>
+                <option value="gpt-6.2-sol" data-in="2.00" data-out="10.00" data-note="Cached in $0.10 · Batch 50% off">GPT-6.2 Sol — $2.00 / $10.00 per 1M</option>
+                <option value="gpt-6.1-terra" data-in="1.00" data-out="5.00" data-note="Cached in $0.05 · Batch 50% off">GPT-6.1 Terra — $1.00 / $5.00 per 1M</option>
+                <option value="gpt-6-luna" data-in="0.10" data-out="0.50" data-note="Cached in $0.01 · Batch 50% off">GPT-6 Luna — $0.10 / $0.50 per 1M</option>
+              </optgroup>
+              <optgroup label="Anthropic (Claude 5 Family, 1M Context)">
+                <option value="claude-fable-5-2" data-in="8.00" data-out="40.00" data-note="Cached in $0.20 · Batch 50% off">Claude Fable 5.2 — $8.00 / $40.00 per 1M</option>
+                <option value="claude-opus-5-6" data-in="4.00" data-out="20.00" data-note="Cached in $0.20 · Batch 50% off">Claude Opus 5.6 — $4.00 / $20.00 per 1M</option>
+                <option value="claude-sonnet-5-6" data-in="2.00" data-out="10.00" data-note="1M ctx · Batch 50% off">Claude Sonnet 5.6 — $2.00 / $10.00 per 1M</option>
+                <option value="claude-haiku-5-5" data-in="0.10" data-out="0.50" data-note="&lt;=100K ctx ($0.50/$2.50 &gt;100K)">Claude Haiku 5.5 (&lt;=100K) — $0.10 / $0.50 per 1M</option>
+              </optgroup>
+              <optgroup label="Google Gemini (Gemini 4 & 3.x, Paid Tier)">
+                <option value="gemini-4-carbon" data-in="4.00" data-out="20.00" data-note="Thinking billed as output · Batch 50% off">Gemini 4 Carbon — $4.00 / $20.00 per 1M</option>
+                <option value="gemini-4-neon" data-in="3.00" data-out="15.00" data-note="Thinking billed as output · Batch 50% off">Gemini 4 Neon — $3.00 / $15.00 per 1M</option>
+                <option value="gemini-4-hydrogen" data-in="1.50" data-out="7.50" data-note="Thinking billed as output · Batch 50% off">Gemini 4 Hydrogen — $1.50 / $7.50 per 1M</option>
+                <option value="gemini-3.8-flash" data-in="0.75" data-out="3.75" data-note="Intro rate thru Dec 31, 2026 ($1.50/$7.50 from Jan 1)">Gemini 3.8 Flash (Intro) — $0.75 / $3.75 per 1M</option>
+                <option value="gemini-3.5-flash-lite" data-in="0.30" data-out="2.50" data-note="Lightweight tier · Batch 50% off">Gemini 3.5 Flash-Lite — $0.30 / $2.50 per 1M</option>
+              </optgroup>
+              <optgroup label="DeepSeek (V4 Family, 1M Context)">
+                <option value="deepseek-v4-pro-peak" data-in="1.32" data-out="3.96" data-note="Peak UTC · Off-peak $0.66/$1.98 · Cache $0.044">DeepSeek-V4-Pro (Peak) — $1.32 / $3.96 per 1M</option>
+                <option value="deepseek-v4-pro-offpeak" data-in="0.66" data-out="1.98" data-note="Off-peak (50% off) · Cache hit $0.022">DeepSeek-V4-Pro (Off-Peak) — $0.66 / $1.98 per 1M</option>
+                <option value="deepseek-v4.1-flash-peak" data-in="0.30" data-out="1.20" data-note="Peak UTC · Off-peak $0.15/$0.60 · Cache $0.006">DeepSeek-V4.1-Flash (Peak) — $0.30 / $1.20 per 1M</option>
+                <option value="deepseek-v4.1-flash-offpeak" data-in="0.15" data-out="0.60" data-note="Off-peak (50% off) · Cache hit $0.003">DeepSeek-V4.1-Flash (Off-Peak) — $0.15 / $0.60 per 1M</option>
+              </optgroup>
+              <option value="custom" data-in="" data-out="" data-note="Manual rate override">Custom pricing…</option>
+            </select>
           </div>
           <div class="tool-field">
             <label for="promptInput"><span>Paste your prompt or sample text</span><span class="mono" id="wordCount">0 words</span></label>
@@ -822,11 +920,11 @@ function build() {
           <div class="tool-grid">
             <div class="tool-field">
               <label for="inputPrice">Input price ($ / 1M tokens)</label>
-              <input id="inputPrice" type="number" step="0.01" min="0" value="0.15">
+              <input id="inputPrice" type="number" step="0.01" min="0" value="8.00">
             </div>
             <div class="tool-field">
               <label for="outputPrice">Output price ($ / 1M tokens)</label>
-              <input id="outputPrice" type="number" step="0.01" min="0" value="0.60">
+              <input id="outputPrice" type="number" step="0.01" min="0" value="40.00">
             </div>
             <div class="tool-field">
               <label for="outputTokens"><span>Expected output tokens</span><span class="mono" id="outTokensBadge">600</span></label>
@@ -874,13 +972,45 @@ function build() {
         </section>
       </div>
       <div class="prose">
+        <h2 id="dec-2026-api-pricing-table">LLM API Pricing Reference (December 2026)</h2>
+        <p>Standard published pay-as-you-go rates per 1 million tokens (short-context standard tier, USD). Verify provider pricing pages for long-context multipliers, cache-write fees, and regional surcharges before budgeting production workloads.</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Provider</th>
+                <th>Model</th>
+                <th>Input / 1M</th>
+                <th>Output / 1M</th>
+                <th>Caching &amp; Discount Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>OpenAI</td><td><strong>GPT-6.3 Astra</strong></td><td>$8.00</td><td>$40.00</td><td>Cached in $0.40; Batch 50% off; &gt;272K context scales up</td></tr>
+              <tr><td>OpenAI</td><td><strong>GPT-6.2 Sol</strong></td><td>$2.00</td><td>$10.00</td><td>Cached in $0.10; Batch 50% off</td></tr>
+              <tr><td>OpenAI</td><td><strong>GPT-6.1 Terra</strong></td><td>$1.00</td><td>$5.00</td><td>Cached in $0.05; Batch 50% off</td></tr>
+              <tr><td>OpenAI</td><td><strong>GPT-6 Luna</strong></td><td>$0.10</td><td>$0.50</td><td>Cached in $0.01; Batch 50% off</td></tr>
+              <tr><td>Anthropic</td><td><strong>Claude Fable 5.2</strong></td><td>$8.00</td><td>$40.00</td><td>1M ctx; Cached in $0.20; Batch 50% off</td></tr>
+              <tr><td>Anthropic</td><td><strong>Claude Opus 5.6</strong></td><td>$4.00</td><td>$20.00</td><td>1M ctx; Cached in $0.20; Batch 50% off</td></tr>
+              <tr><td>Anthropic</td><td><strong>Claude Sonnet 5.6</strong></td><td>$2.00</td><td>$10.00</td><td>1M ctx; Batch 50% off</td></tr>
+              <tr><td>Anthropic</td><td><strong>Claude Haiku 5.5</strong></td><td>$0.10</td><td>$0.50</td><td>&lt;=100K ctx ($0.50 / $2.50 above 100K)</td></tr>
+              <tr><td>Google</td><td><strong>Gemini 4 Carbon</strong></td><td>$4.00</td><td>$20.00</td><td>Thinking billed as output; Batch 50% off</td></tr>
+              <tr><td>Google</td><td><strong>Gemini 4 Neon</strong></td><td>$3.00</td><td>$15.00</td><td>Thinking billed as output; Batch 50% off</td></tr>
+              <tr><td>Google</td><td><strong>Gemini 4 Hydrogen</strong></td><td>$1.50</td><td>$7.50</td><td>Free tier available; Batch 50% off</td></tr>
+              <tr><td>Google</td><td><strong>Gemini 3.8 Flash</strong></td><td>$0.75</td><td>$3.75</td><td>Intro rate thru Dec 31, 2026 ($1.50 / $7.50 from Jan 1, 2027)</td></tr>
+              <tr><td>Google</td><td><strong>Gemini 3.5 Flash-Lite</strong></td><td>$0.30</td><td>$2.50</td><td>Lightweight tier; Batch 50% off</td></tr>
+              <tr><td>DeepSeek</td><td><strong>DeepSeek-V4-Pro</strong></td><td>$1.32</td><td>$3.96</td><td>Peak UTC; Off-peak $0.66 / $1.98; Cache hit $0.044 / $0.022</td></tr>
+              <tr><td>DeepSeek</td><td><strong>DeepSeek-V4.1-Flash</strong></td><td>$0.30</td><td>$1.20</td><td>Peak UTC; Off-peak $0.15 / $0.60; Cache hit $0.006 / $0.003</td></tr>
+            </tbody>
+          </table>
+        </div>
         <h2 id="how-tokens-are-estimated">How Token Estimation Works</h2>
         <p>Most modern large language models use subword tokenizers (such as BPE). As a practical rule of thumb: <strong>1 English word is roughly 1.3 tokens</strong> (about 4 characters per token), while <strong>Chinese, Japanese, and Korean characters typically average 1.5 to 2 tokens per character</strong> depending on the tokenizer.</p>
         <h2 id="tips-to-reduce-api-cost">3 Practical Ways to Lower LLM API Spend</h2>
         <ul>
-          <li><strong>Trim repeated system prompts:</strong> Keep instructions concise and use prompt caching when available.</li>
-          <li><strong>Cap output tokens:</strong> Output tokens usually cost 3x to 5x more than input tokens. Ask for structured, concise outputs.</li>
-          <li><strong>Route by task complexity:</strong> Use lightweight flash/mini models for classification and extraction, and reserve flagship reasoning models for complex synthesis.</li>
+          <li><strong>Trim repeated system prompts and protect cache hits:</strong> Prefix caching cuts repeated input costs by 90%–98% across GPT-6, Claude 5, Gemini 4, and DeepSeek V4—avoid mid-session model switching that invalidates caches.</li>
+          <li><strong>Cap output and reasoning tokens:</strong> Output (and thinking) tokens cost 3x to 5x more than input tokens across flagship models. Step reasoning effort down to Low or Medium for routine tasks.</li>
+          <li><strong>Route by task complexity:</strong> Use budget models (GPT-6 Luna, Claude Haiku 5.5, Gemini 3.5 Flash-Lite, DeepSeek-V4.1-Flash) for extraction and formatting, and reserve flagship tiers (GPT-6.3 Astra, Claude Opus/Fable, Gemini 4 Carbon) for hard synthesis.</li>
         </ul>
       </div>
       <section class="faq-section">
@@ -890,14 +1020,20 @@ function build() {
           <div class="faq-answer"><p>No. All token estimates and cost calculations run 100% locally in your browser using JavaScript.</p></div>
         </details>
         <details class="faq-item">
+          <summary>How often are the model pricing presets updated?</summary>
+          <div class="faq-answer"><p>Presets reflect published December 2026 standard API rates for OpenAI GPT-6, Anthropic Claude 5, Google Gemini 4/3.x, and DeepSeek V4. You can also overwrite the input and output rate boxes manually for any custom or cached tier.</p></div>
+        </details>
+        <details class="faq-item">
           <summary>Why do actual billed tokens differ slightly from estimates?</summary>
-          <div class="faq-answer"><p>Each model provider uses its own tokenizer vocabulary. This calculator gives a fast planning estimate within roughly 10–15% of exact billed tokens.</p></div>
+          <div class="faq-answer"><p>Each model provider uses its own tokenizer vocabulary, and reasoning models bill hidden thinking tokens at output rates. This calculator gives a fast planning estimate within roughly 10–15% of exact billed tokens.</p></div>
         </details>
       </section>
     </article>
     <script>
       const els = {
         text: document.getElementById('promptInput'),
+        presetSelect: document.getElementById('modelPreset'),
+        presetNote: document.getElementById('presetNote'),
         inPrice: document.getElementById('inputPrice'),
         outTokens: document.getElementById('outputTokens'),
         outTokensRange: document.getElementById('outputTokensRange'),
@@ -917,19 +1053,30 @@ function build() {
         outMonthly: document.getElementById('outMonthly'),
         splitSummary: document.getElementById('splitSummary')
       };
-      const presetBtns = Array.from(document.querySelectorAll('.preset-btn[data-in]'));
+      const presetBtns = Array.from(document.querySelectorAll('.preset-btn[data-preset]'));
+      function applyPreset(presetId) {
+        const opt = els.presetSelect.querySelector('option[value="' + presetId + '"]');
+        if (!opt) return;
+        els.presetSelect.value = presetId;
+        presetBtns.forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-preset') === presetId));
+        const inVal = opt.getAttribute('data-in');
+        const outVal = opt.getAttribute('data-out');
+        if (inVal !== '' && outVal !== '') {
+          els.inPrice.value = inVal;
+          els.outPrice.value = outVal;
+        }
+        els.presetNote.textContent = opt.getAttribute('data-note') || '';
+        update();
+      }
       presetBtns.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          presetBtns.forEach((b) => b.classList.remove('is-active'));
-          btn.classList.add('is-active');
-          els.inPrice.value = btn.getAttribute('data-in');
-          els.outPrice.value = btn.getAttribute('data-out');
-          update();
-        });
+        btn.addEventListener('click', () => applyPreset(btn.getAttribute('data-preset')));
       });
+      els.presetSelect.addEventListener('change', () => applyPreset(els.presetSelect.value));
       [els.inPrice, els.outPrice].forEach((el) => {
         el.addEventListener('input', () => {
           presetBtns.forEach((b) => b.classList.remove('is-active'));
+          els.presetSelect.value = 'custom';
+          els.presetNote.textContent = 'Manual rate override';
         });
       });
       document.getElementById('loadSampleBtn').addEventListener('click', () => {
@@ -995,8 +1142,8 @@ function build() {
   writeFileSafe(
     path.join(DIST_DIR, "tools", "token-cost-calculator", "index.html"),
     renderLayout({
-      title: "LLM Token & API Cost Calculator",
-      description: "Free browser-based calculator to estimate English & CJK LLM token counts and monthly API costs.",
+      title: "LLM Token & API Cost Calculator (2026 Models)",
+      description: "Free local token counter & Dec 2026 LLM API cost calculator for GPT-6.3 Astra, GPT-6.2 Sol, Claude Opus/Sonnet 5.6, Gemini 4 Carbon/Neon, and DeepSeek V4.",
       canonicalPath: "/tools/token-cost-calculator/",
       schemaList: [
         {
@@ -1007,11 +1154,50 @@ function build() {
           operatingSystem: "Any",
           offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
         },
+        {
+          "@context": "https://schema.org",
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
+            { "@type": "ListItem", position: 2, name: "Tools", item: `${SITE_URL}/tools/` },
+            { "@type": "ListItem", position: 3, name: "LLM Token & API Cost Calculator", item: `${SITE_URL}/tools/token-cost-calculator/` },
+          ],
+        },
+        {
+          "@context": "https://schema.org",
+          "@type": "FAQPage",
+          mainEntity: [
+            {
+              "@type": "Question",
+              name: "Is my pasted text sent to any server?",
+              acceptedAnswer: {
+                "@type": "Answer",
+                text: "No. All token estimates and cost calculations run 100% locally in your browser using JavaScript.",
+              },
+            },
+            {
+              "@type": "Question",
+              name: "How often are the model pricing presets updated?",
+              acceptedAnswer: {
+                "@type": "Answer",
+                text: "Presets reflect published December 2026 standard API rates for OpenAI GPT-6, Anthropic Claude 5, Google Gemini 4/3.x, and DeepSeek V4. You can also overwrite the input and output rate boxes manually for any custom or cached tier.",
+              },
+            },
+            {
+              "@type": "Question",
+              name: "Why do actual billed tokens differ slightly from estimates?",
+              acceptedAnswer: {
+                "@type": "Answer",
+                text: "Each model provider uses its own tokenizer vocabulary, and reasoning models bill hidden thinking tokens at output rates. This calculator gives a fast planning estimate within roughly 10-15% of exact billed tokens.",
+              },
+            },
+          ],
+        },
       ],
       content: toolPageContent,
     })
   );
-  sitemapUrls.push({ loc: `${SITE_URL}/tools/token-cost-calculator/`, lastmod: today });
+  sitemapUrls.push({ loc: `${SITE_URL}/tools/token-cost-calculator/`, lastmod: TOOLS_LASTMOD });
 
   // 5. About & Privacy pages (E-E-A-T trust pages)
   writeFileSafe(
@@ -1043,7 +1229,7 @@ function build() {
       `,
     })
   );
-  sitemapUrls.push({ loc: `${SITE_URL}/about/`, lastmod: today });
+  sitemapUrls.push({ loc: `${SITE_URL}/about/`, lastmod: STATIC_TRUST_LASTMOD });
 
   writeFileSafe(
     path.join(DIST_DIR, "privacy", "index.html"),
@@ -1055,14 +1241,14 @@ function build() {
       content: `
         <article class="prose">
           <h1>Privacy Policy</h1>
-          <p>Last updated: ${escapeHtml(formatDate(today))}</p>
+          <p>Last updated: ${escapeHtml(formatDate(STATIC_TRUST_LASTMOD))}</p>
           <p>${escapeHtml(config.siteName)} is a static informational website. Our browser-based tools run locally on your device and do not send your pasted inputs to our servers.</p>
           <p>We may use privacy-friendly analytics (such as Cloudflare Web Analytics or Google Analytics) to understand aggregate page traffic and improve content quality.</p>
         </article>
       `,
     })
   );
-  sitemapUrls.push({ loc: `${SITE_URL}/privacy/`, lastmod: today });
+  sitemapUrls.push({ loc: `${SITE_URL}/privacy/`, lastmod: STATIC_TRUST_LASTMOD });
 
   // 6. robots.txt
   const robotsTxt = `User-agent: *
@@ -1096,9 +1282,36 @@ ${sitemapUrls
 ${posts.map((p) => `- [${p.title}](${SITE_URL}${p.urlPath}): ${p.description}`).join("\n")}
 
 ## Free Tools
-- [LLM Token & API Cost Calculator](${SITE_URL}/tools/token-cost-calculator/): Estimate prompt token counts and monthly LLM API costs in the browser.
+- [LLM Token & API Cost Calculator (2026 Models)](${SITE_URL}/tools/token-cost-calculator/): Estimate English & CJK token counts and monthly API costs across Dec 2026 presets (GPT-6.3 Astra, GPT-6.2 Sol, Claude Opus/Sonnet 5.6, Gemini 4 Carbon/Neon/Hydrogen, DeepSeek V4).
 `;
   writeFileSafe(path.join(DIST_DIR, "llms.txt"), llmsTxt);
+
+  // 9. rss.xml (RSS 2.0 feed for readers & aggregators)
+  const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>${escapeXml(config.siteName)}</title>
+    <link>${escapeXml(SITE_URL)}/</link>
+    <description>${escapeXml(config.description)}</description>
+    <language>${escapeXml(config.language)}</language>
+    <lastBuildDate>${toRfc822(latestUpdate)}</lastBuildDate>
+    <atom:link href="${escapeXml(SITE_URL)}/rss.xml" rel="self" type="application/rss+xml" />
+${posts
+  .map(
+    (p) => `    <item>
+      <title>${escapeXml(p.title)}</title>
+      <link>${escapeXml(`${SITE_URL}${p.urlPath}`)}</link>
+      <guid isPermaLink="true">${escapeXml(`${SITE_URL}${p.urlPath}`)}</guid>
+      <pubDate>${toRfc822(p.date)}</pubDate>
+      <category>${escapeXml(p.category)}</category>
+      <description>${escapeXml(p.description)}</description>
+    </item>`
+  )
+  .join("\n")}
+  </channel>
+</rss>
+`;
+  writeFileSafe(path.join(DIST_DIR, "rss.xml"), rssXml);
 
   console.log(`Built ${posts.length} posts + static pages into ${DIST_DIR}`);
 }
