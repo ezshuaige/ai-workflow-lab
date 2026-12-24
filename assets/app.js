@@ -6,6 +6,7 @@
 
   // 1. Theme toggle
   const themeBtn = document.getElementById("themeToggle");
+  const themeListeners = [];
   function getTheme() {
     return root.getAttribute("data-theme") === "dark" ? "dark" : "light";
   }
@@ -21,6 +22,11 @@
       );
       themeBtn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
     }
+    themeListeners.forEach((fn) => {
+      try {
+        fn(theme);
+      } catch {}
+    });
   }
   if (themeBtn) {
     setTheme(getTheme());
@@ -479,4 +485,443 @@
     });
     h.appendChild(anchor);
   });
+
+  // 9. Native Article Discussion (Cloudflare Pages Functions + D1 + Turnstile)
+  const discussionEl = document.getElementById("discussion");
+  if (discussionEl) {
+    const slug = (discussionEl.getAttribute("data-slug") || "").trim();
+    const siteKey = (
+      discussionEl.getAttribute("data-turnstile-sitekey") || ""
+    ).trim();
+    const listEl = document.getElementById("commentsList");
+    const countEl = document.getElementById("commentsCount");
+    const formEl = document.getElementById("commentForm");
+    const nameInput = document.getElementById("commentAuthorName");
+    const emailInput = document.getElementById("commentAuthorEmail");
+    const bodyInput = document.getElementById("commentBody");
+    const websiteInput = document.getElementById("commentWebsite");
+    const parentIdInput = document.getElementById("commentParentId");
+    const replyBanner = document.getElementById("commentReplyBanner");
+    const replyNameEl = document.getElementById("commentReplyName");
+    const replyCancelBtn = document.getElementById("commentReplyCancel");
+    const charCountEl = document.getElementById("commentCharCount");
+    const turnstileMount = document.getElementById("turnstileMount");
+    const submitBtn = document.getElementById("commentSubmitBtn");
+    const statusEl = document.getElementById("commentStatus");
+
+    let commentsData = [];
+    let turnstileToken = "";
+    let turnstileWidgetId = null;
+    let turnstileScriptState = "idle"; // idle | loading | ready | error
+    let booted = false;
+
+    try {
+      const savedName = localStorage.getItem("comment_author_name");
+      if (savedName && nameInput && !nameInput.value) {
+        nameInput.value = savedName;
+      }
+    } catch {}
+
+    function setStatus(message, type = "info") {
+      if (!statusEl) return;
+      if (!message) {
+        statusEl.hidden = true;
+        statusEl.textContent = "";
+        statusEl.className = "comment-status";
+        return;
+      }
+      statusEl.hidden = false;
+      statusEl.textContent = message;
+      statusEl.className = `comment-status is-${type}`;
+    }
+
+    function updateCharCount() {
+      if (!bodyInput || !charCountEl) return;
+      const len = bodyInput.value.length;
+      charCountEl.textContent = `${len} / 2000`;
+    }
+    if (bodyInput) {
+      bodyInput.addEventListener("input", updateCharCount);
+      updateCharCount();
+    }
+
+    function clearReplyTarget() {
+      if (parentIdInput) parentIdInput.value = "";
+      if (replyBanner) replyBanner.hidden = true;
+      if (replyNameEl) replyNameEl.textContent = "";
+    }
+
+    function setReplyTarget(id, authorName) {
+      if (parentIdInput) parentIdInput.value = String(id);
+      if (replyNameEl) replyNameEl.textContent = authorName;
+      if (replyBanner) replyBanner.hidden = false;
+      if (bodyInput) {
+        bodyInput.focus({ preventScroll: false });
+      }
+    }
+
+    if (replyCancelBtn) {
+      replyCancelBtn.addEventListener("click", clearReplyTarget);
+    }
+
+    function getInitials(name) {
+      const parts = String(name || "?")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+      if (parts.length === 0) return "?";
+      if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+      return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+    }
+
+    function formatCommentTime(iso) {
+      if (!iso) return "";
+      const date = new Date(iso);
+      if (Number.isNaN(date.getTime())) return iso;
+      try {
+        return new Intl.DateTimeFormat("en-US", {
+          year: "numeric",
+          month: "short",
+          day: "numeric",
+        }).format(date);
+      } catch {
+        return iso.slice(0, 10);
+      }
+    }
+
+    function buildCommentCard(item, isReply) {
+      const card = document.createElement("article");
+      card.className = isReply ? "comment-card is-reply" : "comment-card";
+      card.id = `comment-${item.id}`;
+
+      const header = document.createElement("div");
+      header.className = "comment-card-head";
+
+      const metaLeft = document.createElement("div");
+      metaLeft.className = "comment-author-meta";
+
+      const avatar = document.createElement("span");
+      avatar.className = item.is_author
+        ? "comment-avatar is-author"
+        : "comment-avatar";
+      avatar.setAttribute("aria-hidden", "true");
+      avatar.textContent = getInitials(item.author_name);
+
+      const authorStack = document.createElement("div");
+      authorStack.className = "comment-author-stack";
+
+      const nameRow = document.createElement("div");
+      nameRow.className = "comment-name-row";
+
+      const nameEl = document.createElement("strong");
+      nameEl.className = "comment-author-name";
+      nameEl.textContent = item.author_name;
+      nameRow.appendChild(nameEl);
+
+      if (item.is_author) {
+        const badge = document.createElement("span");
+        badge.className = "comment-badge-author";
+        badge.textContent = "Author";
+        nameRow.appendChild(badge);
+      }
+
+      const timeEl = document.createElement("time");
+      timeEl.className = "comment-time mono";
+      timeEl.dateTime = item.created_at || "";
+      timeEl.title = item.created_at || "";
+      timeEl.textContent = formatCommentTime(item.created_at);
+
+      authorStack.appendChild(nameRow);
+      authorStack.appendChild(timeEl);
+      metaLeft.appendChild(avatar);
+      metaLeft.appendChild(authorStack);
+      header.appendChild(metaLeft);
+
+      const replyBtn = document.createElement("button");
+      replyBtn.type = "button";
+      replyBtn.className = "comment-reply-btn";
+      replyBtn.textContent = "Reply";
+      replyBtn.addEventListener("click", () => {
+        const targetRootId = item.parent_id ? item.parent_id : item.id;
+        setReplyTarget(targetRootId, item.author_name);
+      });
+      header.appendChild(replyBtn);
+
+      const bodyEl = document.createElement("p");
+      bodyEl.className = "comment-body";
+      bodyEl.textContent = item.body;
+
+      card.appendChild(header);
+      card.appendChild(bodyEl);
+      return card;
+    }
+
+    function renderComments() {
+      if (!listEl) return;
+      const total = commentsData.length;
+      if (countEl) {
+        countEl.textContent =
+          total === 1 ? "1 comment" : `${total} comments`;
+      }
+
+      listEl.textContent = "";
+      if (total === 0) {
+        const empty = document.createElement("p");
+        empty.className = "comments-empty";
+        empty.textContent =
+          "No comments yet. Be the first to ask a question or share your test result.";
+        listEl.appendChild(empty);
+        return;
+      }
+
+      const roots = [];
+      const repliesByParent = new Map();
+      const ids = new Set(commentsData.map((c) => Number(c.id)));
+
+      commentsData.forEach((item) => {
+        const pid = item.parent_id ? Number(item.parent_id) : null;
+        if (pid && ids.has(pid)) {
+          if (!repliesByParent.has(pid)) repliesByParent.set(pid, []);
+          repliesByParent.get(pid).push(item);
+        } else {
+          roots.push(item);
+        }
+      });
+
+      const frag = document.createDocumentFragment();
+      roots.forEach((rootItem) => {
+        const thread = document.createElement("div");
+        thread.className = "comment-thread";
+        thread.appendChild(buildCommentCard(rootItem, false));
+
+        const replies = repliesByParent.get(Number(rootItem.id)) || [];
+        if (replies.length > 0) {
+          const repliesWrap = document.createElement("div");
+          repliesWrap.className = "comment-replies";
+          replies.forEach((rep) => {
+            repliesWrap.appendChild(buildCommentCard(rep, true));
+          });
+          thread.appendChild(repliesWrap);
+        }
+        frag.appendChild(thread);
+      });
+      listEl.appendChild(frag);
+    }
+
+    async function loadComments() {
+      if (!slug || !listEl) return;
+      try {
+        const res = await fetch(
+          `/api/comments?slug=${encodeURIComponent(slug)}`,
+          { headers: { Accept: "application/json" } }
+        );
+        if (res.status === 404) {
+          listEl.textContent = "";
+          const note = document.createElement("p");
+          note.className = "comments-empty";
+          note.textContent =
+            "Comments are live on the deployed Cloudflare Pages site.";
+          listEl.appendChild(note);
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = await res.json();
+        commentsData = Array.isArray(data.comments) ? data.comments : [];
+        renderComments();
+      } catch {
+        listEl.textContent = "";
+        const note = document.createElement("p");
+        note.className = "comments-empty";
+        note.textContent =
+          "Could not load comments right now. Please refresh to try again.";
+        listEl.appendChild(note);
+      }
+    }
+
+    function renderTurnstileWidget() {
+      if (!siteKey || !turnstileMount || !window.turnstile) return;
+      if (turnstileWidgetId !== null) {
+        try {
+          window.turnstile.remove(turnstileWidgetId);
+        } catch {}
+        turnstileWidgetId = null;
+      }
+      turnstileToken = "";
+      turnstileMount.textContent = "";
+      try {
+        turnstileWidgetId = window.turnstile.render(turnstileMount, {
+          sitekey: siteKey,
+          theme: getTheme(),
+          size: "normal",
+          callback(token) {
+            turnstileToken = token || "";
+          },
+          "expired-callback"() {
+            turnstileToken = "";
+          },
+          "error-callback"() {
+            turnstileToken = "";
+          },
+        });
+      } catch {}
+    }
+
+    function ensureTurnstileLoaded() {
+      if (!siteKey || !turnstileMount) return;
+      if (window.turnstile) {
+        turnstileScriptState = "ready";
+        renderTurnstileWidget();
+        return;
+      }
+      if (turnstileScriptState === "loading") return;
+      turnstileScriptState = "loading";
+      const script = document.createElement("script");
+      script.src =
+        "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+      script.async = true;
+      script.defer = true;
+      script.onload = () => {
+        turnstileScriptState = "ready";
+        renderTurnstileWidget();
+      };
+      script.onerror = () => {
+        turnstileScriptState = "error";
+      };
+      document.head.appendChild(script);
+    }
+
+    themeListeners.push(() => {
+      if (turnstileScriptState === "ready" && turnstileWidgetId !== null) {
+        renderTurnstileWidget();
+      }
+    });
+
+    function bootDiscussion() {
+      if (booted) return;
+      booted = true;
+      loadComments();
+      ensureTurnstileLoaded();
+    }
+
+    if ("IntersectionObserver" in window) {
+      const obs = new IntersectionObserver(
+        (entries) => {
+          if (entries.some((e) => e.isIntersecting)) {
+            obs.disconnect();
+            bootDiscussion();
+          }
+        },
+        { rootMargin: "320px 0px" }
+      );
+      obs.observe(discussionEl);
+    } else {
+      bootDiscussion();
+    }
+
+    if (formEl) {
+      formEl.addEventListener("focusin", bootDiscussion, { once: true });
+      formEl.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        bootDiscussion();
+        setStatus("");
+
+        const authorName = nameInput ? nameInput.value.trim() : "";
+        const authorEmail = emailInput ? emailInput.value.trim() : "";
+        const body = bodyInput ? bodyInput.value.trim() : "";
+        const website = websiteInput ? websiteInput.value.trim() : "";
+        const parentRaw = parentIdInput ? parentIdInput.value.trim() : "";
+
+        if (!authorName) {
+          setStatus("Please enter your name.", "error");
+          if (nameInput) nameInput.focus();
+          return;
+        }
+        if (body.length < 2) {
+          setStatus("Please write a comment before posting.", "error");
+          if (bodyInput) bodyInput.focus();
+          return;
+        }
+        if (siteKey && !turnstileToken) {
+          setStatus(
+            "Please complete the verification check before posting.",
+            "error"
+          );
+          ensureTurnstileLoaded();
+          return;
+        }
+
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Posting…";
+        }
+
+        try {
+          const res = await fetch("/api/comments", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              slug,
+              parent_id: parentRaw ? Number(parentRaw) : null,
+              author_name: authorName,
+              author_email: authorEmail,
+              body,
+              website,
+              turnstile_token: turnstileToken,
+            }),
+          });
+
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(
+              data.error || "Could not post your comment. Please try again."
+            );
+          }
+
+          try {
+            localStorage.setItem("comment_author_name", authorName);
+          } catch {}
+
+          if (bodyInput) bodyInput.value = "";
+          updateCharCount();
+          clearReplyTarget();
+
+          if (data.status === "pending") {
+            setStatus(
+              data.message ||
+                "Thanks! Your comment was submitted and is awaiting review.",
+              "success"
+            );
+          } else {
+            if (data.comment) {
+              commentsData.push(data.comment);
+              renderComments();
+            } else {
+              await loadComments();
+            }
+            setStatus("Comment posted. Thanks for joining the discussion!", "success");
+          }
+        } catch (err) {
+          setStatus(
+            err && err.message
+              ? err.message
+              : "Could not post your comment right now.",
+            "error"
+          );
+        } finally {
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = "Post comment";
+          }
+          turnstileToken = "";
+          if (window.turnstile && turnstileWidgetId !== null) {
+            try {
+              window.turnstile.reset(turnstileWidgetId);
+            } catch {}
+          }
+        }
+      });
+    }
+  }
 })();

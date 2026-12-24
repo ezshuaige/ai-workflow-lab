@@ -790,6 +790,53 @@ function build() {
             <p>${escapeHtml(config.author.bio)}</p>
           </div>
         </aside>
+        <section class="comments-section" id="discussion" data-slug="${escapeHtml(post.slug)}" data-turnstile-sitekey="${escapeHtml(config.turnstileSiteKey || "")}" aria-labelledby="discussion-heading">
+          <div class="comments-head">
+            <div class="comments-title-row">
+              <h2 id="discussion-heading">Discussion</h2>
+              <span class="comments-count mono" id="commentsCount">0 comments</span>
+            </div>
+            <p class="comments-subtitle">Questions, reproduction notes, or a different test result? Share below — no account required.</p>
+          </div>
+
+          <div class="comments-list" id="commentsList" aria-live="polite">
+            <p class="comments-placeholder">Loading discussion…</p>
+          </div>
+
+          <form class="comment-form" id="commentForm" novalidate>
+            <div class="comment-reply-banner" id="commentReplyBanner" hidden>
+              <span>Replying to <strong id="commentReplyName"></strong></span>
+              <button type="button" class="comment-reply-cancel" id="commentReplyCancel">Cancel</button>
+            </div>
+            <input type="hidden" name="parent_id" id="commentParentId" value="">
+            <div class="hp-field" aria-hidden="true">
+              <label for="commentWebsite">Website</label>
+              <input id="commentWebsite" name="website" type="text" tabindex="-1" autocomplete="off">
+            </div>
+            <div class="comment-form-grid">
+              <div class="comment-field">
+                <label for="commentAuthorName">Name <span aria-hidden="true">*</span></label>
+                <input id="commentAuthorName" name="author_name" type="text" required maxlength="60" autocomplete="name" placeholder="Your name or handle">
+              </div>
+              <div class="comment-field">
+                <label for="commentAuthorEmail">Email <span class="field-opt">(optional, never published)</span></label>
+                <input id="commentAuthorEmail" name="author_email" type="email" maxlength="120" autocomplete="email" placeholder="you@example.com">
+              </div>
+            </div>
+            <div class="comment-field">
+              <div class="comment-label-row">
+                <label for="commentBody">Comment <span aria-hidden="true">*</span></label>
+                <span class="comment-char-count mono" id="commentCharCount">0 / 2000</span>
+              </div>
+              <textarea id="commentBody" name="body" rows="4" required minlength="2" maxlength="2000" placeholder="Share a follow-up question, benchmark note, or feedback on this audit…"></textarea>
+            </div>
+            <div class="comment-form-foot">
+              <div class="comment-turnstile" id="turnstileMount"></div>
+              <button type="submit" class="pill-primary comment-submit" id="commentSubmitBtn">Post comment</button>
+            </div>
+            <p class="comment-status" id="commentStatus" role="status" aria-live="polite" hidden></p>
+          </form>
+        </section>
         ${relatedHtml}
         <div class="article-back">
           <a class="section-more" href="/articles/">← Back to all field notes</a>
@@ -1243,6 +1290,7 @@ function build() {
           <h1>Privacy Policy</h1>
           <p>Last updated: ${escapeHtml(formatDate(STATIC_TRUST_LASTMOD))}</p>
           <p>${escapeHtml(config.siteName)} is a static informational website. Our browser-based tools run locally on your device and do not send your pasted inputs to our servers.</p>
+          <p>If you post a comment on an article, we store your display name, optional email address (kept private and never displayed publicly), comment text, and a salted one-way hash of your IP address strictly for spam and rate-limit protection. Article comment forms are protected by Cloudflare Turnstile.</p>
           <p>We may use privacy-friendly analytics (such as Cloudflare Web Analytics or Google Analytics) to understand aggregate page traffic and improve content quality.</p>
         </article>
       `,
