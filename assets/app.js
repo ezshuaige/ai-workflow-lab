@@ -7,32 +7,61 @@
   // 1. Theme toggle
   const themeBtn = document.getElementById("themeToggle");
   const themeListeners = [];
+  const colorSchemeMedia =
+    window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+
+  function getStoredTheme() {
+    try {
+      const saved = localStorage.getItem("theme");
+      return saved === "dark" || saved === "light" ? saved : null;
+    } catch {
+      return null;
+    }
+  }
   function getTheme() {
     return root.getAttribute("data-theme") === "dark" ? "dark" : "light";
   }
-  function setTheme(theme) {
-    root.setAttribute("data-theme", theme);
-    try {
-      localStorage.setItem("theme", theme);
-    } catch {}
+  function setTheme(theme, { persist = false } = {}) {
+    const normalized = theme === "dark" ? "dark" : "light";
+    root.setAttribute("data-theme", normalized);
+    if (persist) {
+      try {
+        localStorage.setItem("theme", normalized);
+      } catch {}
+    }
     if (themeBtn) {
       themeBtn.setAttribute(
         "aria-label",
-        theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+        normalized === "dark" ? "Switch to light mode" : "Switch to dark mode"
       );
-      themeBtn.setAttribute("aria-pressed", theme === "dark" ? "true" : "false");
+      themeBtn.setAttribute(
+        "aria-pressed",
+        normalized === "dark" ? "true" : "false"
+      );
     }
     themeListeners.forEach((fn) => {
       try {
-        fn(theme);
+        fn(normalized);
       } catch {}
     });
   }
   if (themeBtn) {
-    setTheme(getTheme());
+    setTheme(getTheme(), { persist: false });
     themeBtn.addEventListener("click", () => {
-      setTheme(getTheme() === "dark" ? "light" : "dark");
+      setTheme(getTheme() === "dark" ? "light" : "dark", { persist: true });
     });
+  }
+  if (colorSchemeMedia) {
+    const onSystemThemeChange = (e) => {
+      if (!getStoredTheme()) {
+        setTheme(e.matches ? "dark" : "light", { persist: false });
+      }
+    };
+    if (typeof colorSchemeMedia.addEventListener === "function") {
+      colorSchemeMedia.addEventListener("change", onSystemThemeChange);
+    } else if (typeof colorSchemeMedia.addListener === "function") {
+      colorSchemeMedia.addListener(onSystemThemeChange);
+    }
   }
 
   // 2. Reading progress bar & Back-to-top button

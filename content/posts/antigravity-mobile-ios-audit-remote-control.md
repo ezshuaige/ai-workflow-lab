@@ -1,6 +1,6 @@
 ---
-title: "Google Antigravity Mobile (iOS) Hands-On Audit: Setup Friction, Turbo Defaults, and Quota Impact"
-description: "A first-hand field test of Google Antigravity Mobile v1.1 on iOS 26 paired with macOS Desktop. Covers the hidden Remote Turbo permission default, shared 5-hour quota pool behavior, 13-second cloud sandbox latency, and a mobile vs. desktop workflow boundary."
+title: "Antigravity Mobile (iOS) Audit: Turbo Defaults & Shared Quota"
+description: "Hands-on test of Google Antigravity Mobile v1.1 on iOS 26 with macOS: hidden Remote Turbo permission default, shared 5-hour quota pool, and 13s cloud runs."
 date: "2026-12-22"
 updated: "2026-12-22"
 category: "AI Agent Audits"

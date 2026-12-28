@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifySources, verifyDist, formatErrors } from "./verify.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DIST_DIR = path.join(__dirname, "dist");
@@ -21,11 +22,13 @@ function escapeHtml(str = "") {
 }
 
 function slugifyHeading(text) {
-  return text
+  const slug = String(text || "")
+    .normalize("NFKC")
     .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
     .trim()
     .replace(/\s+/g, "-");
+  return /[\p{L}\p{N}]/u.test(slug) ? slug : "section";
 }
 
 function parseFrontmatter(raw) {
@@ -86,25 +89,62 @@ function stripQuotes(str) {
 
 function renderInline(text) {
   let html = escapeHtml(text);
-  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
-  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+  const placeholders = [];
+  const stash = (fragment) => {
+    const token = `\uE000${placeholders.length}\uE001`;
+    placeholders.push(fragment);
+    return token;
+  };
+  const restore = (str) =>
+    str.replace(/\uE000(\d+)\uE001/g, (match, idx) => {
+      const val = placeholders[Number(idx)];
+      return val !== undefined ? val : match;
+    });
+
+  // 1. Protect inline code spans first so *, **, and [label](url) inside backticks are untouched
+  html = html.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+
+  // 2. Parse Markdown links before emphasis so URLs containing * or ** are never corrupted,
+  //    while still allowing emphasis and protected code spans inside the visible link label.
   html = html.replace(
     /\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g,
     (_, label, url) => {
+      const formattedLabel = restore(
+        label
+          .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+          .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+      );
       const external = url.startsWith("http")
         ? ' target="_blank" rel="noopener noreferrer"'
         : "";
-      return `<a href="${url}"${external}>${label}</a>`;
+      return stash(`<a href="${url}"${external}>${formattedLabel}</a>`);
     }
   );
-  return html;
+
+  // 3. Apply bold and italic to remaining prose outside code spans and link hrefs
+  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+
+  // 4. Restore stashed code spans and links
+  return restore(html);
 }
 
 function renderMarkdown(md) {
   const lines = md.split(/\r?\n/);
   const out = [];
   const toc = [];
+  const usedHeadingIds = new Set();
+  const makeHeadingId = (text) => {
+    const base = slugifyHeading(text);
+    let candidate = base;
+    let suffix = 2;
+    while (usedHeadingIds.has(candidate)) {
+      candidate = `${base}-${suffix}`;
+      suffix++;
+    }
+    usedHeadingIds.add(candidate);
+    return candidate;
+  };
   let i = 0;
 
   while (i < lines.length) {
@@ -128,16 +168,16 @@ function renderMarkdown(md) {
       continue;
     }
 
-    // Headings
-    const hMatch = line.match(/^(#{2,3})\s+(.+)$/);
+    // Headings (# through ######)
+    const hMatch = line.trim().match(/^(#{1,6})\s+(.+)$/);
     if (hMatch) {
       const level = hMatch[1].length;
       const text = hMatch[2].trim();
-      const id = slugifyHeading(text);
+      const id = makeHeadingId(text);
       if (level === 2) {
         toc.push({ id, text });
       }
-      out.push(`<h${level} id="${id}">${renderInline(text)}</h${level}>`);
+      out.push(`<h${level} id="${escapeHtml(id)}">${renderInline(text)}</h${level}>`);
       i++;
       continue;
     }
@@ -231,13 +271,18 @@ function renderMarkdown(md) {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !lines[i].trim().startsWith("#") &&
+      !/^#{1,6}\s+/.test(lines[i].trim()) &&
       !lines[i].trim().startsWith(">") &&
       !lines[i].trim().startsWith("```") &&
       !/^!\[([^\]]*)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)$/.test(lines[i].trim()) &&
       !/^\s*[-*]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i])
     ) {
+      paraLines.push(lines[i].trim());
+      i++;
+    }
+    if (paraLines.length === 0) {
+      // Defensive guarantee: always consume at least one line so unconsumed block-like prefixes cannot loop forever
       paraLines.push(lines[i].trim());
       i++;
     }
@@ -302,6 +347,15 @@ function formatDate(iso = "") {
   return `${months[idx] || m[2]} ${Number(m[3])}, ${m[1]}`;
 }
 
+function serializeJsonLd(obj) {
+  return JSON.stringify(obj)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 function renderLayout({
   title,
   description,
@@ -312,14 +366,19 @@ function renderLayout({
   reading = false,
   showProgress = false,
 }) {
+  const suffixedTitle = `${title} | ${config.siteName}`;
   const fullTitle =
-    canonicalPath === "/" ? `${config.siteName} — ${title}` : `${title} | ${config.siteName}`;
+    canonicalPath === "/"
+      ? `${config.siteName} — ${title}`
+      : canonicalPath.startsWith("/posts/") && suffixedTitle.length > 70
+        ? title
+        : suffixedTitle;
   const canonicalUrl = `${SITE_URL}${canonicalPath}`;
   const ogImageUrl = imagePath.startsWith("http") ? imagePath : `${SITE_URL}${imagePath}`;
   const schemaHtml = schemaList
     .map(
       (obj) =>
-        `<script type="application/ld+json">${JSON.stringify(obj)}</script>`
+        `<script type="application/ld+json">${serializeJsonLd(obj)}</script>`
     )
     .join("\n  ");
 
@@ -353,7 +412,7 @@ function renderLayout({
   <link rel="alternate" type="application/rss+xml" title="${escapeHtml(config.siteName)} RSS Feed" href="${SITE_URL}/rss.xml">
   <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
   <script>
-    (function(){try{var t=localStorage.getItem('theme');if(!t){t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+    (function(){try{var t=localStorage.getItem('theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
   </script>
   <link rel="stylesheet" href="/assets/styles.css">
   ${schemaHtml}${gaSnippet()}
@@ -447,6 +506,19 @@ function loadPosts() {
 }
 
 function build() {
+  const sourceCheck = verifySources({
+    postsDir: POSTS_DIR,
+    siteDir: __dirname,
+  });
+  if (!sourceCheck.ok) {
+    console.error(
+      `\n[BUILD ABORTED] 源码硬校验未通过，共发现 ${sourceCheck.errors.length} 处违规项：\n`
+    );
+    console.error(formatErrors(sourceCheck.errors));
+    process.exitCode = 1;
+    return false;
+  }
+
   fs.rmSync(DIST_DIR, { recursive: true, force: true });
   fs.mkdirSync(DIST_DIR, { recursive: true });
 
@@ -655,7 +727,7 @@ function build() {
         ? `<nav class="toc" aria-label="Table of contents">
             <div class="toc-title">On this page</div>
             <ul>${post.toc
-              .map((item) => `<li><a href="#${item.id}">${escapeHtml(item.text)}</a></li>`)
+              .map((item) => `<li><a href="#${escapeHtml(item.id)}">${escapeHtml(item.text)}</a></li>`)
               .join("")}</ul>
           </nav>`
         : "";
@@ -1361,7 +1433,35 @@ ${posts
 `;
   writeFileSafe(path.join(DIST_DIR, "rss.xml"), rssXml);
 
+  const distCheck = verifyDist({
+    postsDir: POSTS_DIR,
+    distDir: DIST_DIR,
+    siteUrl: SITE_URL,
+  });
+  if (!distCheck.ok) {
+    console.error(
+      `\n[BUILD VERIFY FAILED] 产物验收未通过，共发现 ${distCheck.errors.length} 处问题：\n`
+    );
+    console.error(formatErrors(distCheck.errors));
+    process.exitCode = 1;
+    return false;
+  }
+
+  const s = sourceCheck.stats;
+  const d = distCheck.stats;
   console.log(`Built ${posts.length} posts + static pages into ${DIST_DIR}`);
+  console.log(
+    `[VERIFY PASSED] Sources: ${s.postsChecked} posts, ${s.imagesChecked} raster images (0 EXIF) | Dist: ${d.postsVerified} posts in HTML/sitemap.xml/llms.txt, ${d.htmlFilesScanned} HTML files, ${d.jsonLdParsed} JSON-LD blocks parsed, ${d.linksChecked} internal links/assets checked (0 broken).`
+  );
+  return true;
 }
 
-build();
+export { slugifyHeading, renderInline, renderMarkdown, serializeJsonLd, build };
+
+const isMain =
+  process.argv[1] &&
+  fs.realpathSync(process.argv[1]) ===
+    fs.realpathSync(fileURLToPath(import.meta.url));
+if (isMain) {
+  build();
+}

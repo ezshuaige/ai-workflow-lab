@@ -1,6 +1,6 @@
 ---
-title: "Antigravity Quota Audit: Cutting High-Tier Calls from 97% to 35% — And the Browser Subagent Blind Spot"
-description: "An empirical SQLite audit of 33 Google Antigravity Desktop sessions (before vs. after adding a global GEMINI.md ruleset). Includes the full comparison table, copy-paste rules, read-only audit commands, and our exclusive finding: browser subagents ignore global GEMINI.md and accounted for 100% of post-rule High-tier calls."
+title: "Antigravity Quota Audit: 97% to 35% & Browser Subagent Blind Spot"
+description: "33-session Google Antigravity SQLite audit: GEMINI.md cut High-tier calls 97% to 35%; browser subagents ignored it, driving 100% of remaining High calls."
 date: "2026-12-19"
 updated: "2026-12-19"
 category: "AI Agent Audits"
