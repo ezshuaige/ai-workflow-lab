@@ -305,6 +305,22 @@ function gaSnippet() {
   </script>`;
 }
 
+function cfAnalyticsSnippet() {
+  const token = String(config.cfWebAnalyticsToken || "").trim();
+  if (!token) return "";
+  let prodHost = "aiworkflownotes.com";
+  try {
+    prodHost = new URL(SITE_URL).hostname;
+  } catch {
+    // fallback to default host
+  }
+  const beaconAttr = JSON.stringify({ token });
+  return `
+  <script>
+    (function(){try{if(window.location.hostname!==${JSON.stringify(prodHost)})return;if(localStorage.getItem('cf_no_track')==='1')return;var s=document.createElement('script');s.type='module';s.defer=true;s.src='https://static.cloudflareinsights.com/beacon.min.js';s.setAttribute('data-cf-beacon',${JSON.stringify(beaconAttr)});document.head.appendChild(s);}catch(e){}})();
+  </script>`;
+}
+
 function estimateReadMinutes(text) {
   const words = String(text || "")
     .replace(/[`#>*_\-\[\]()]/g, " ")
@@ -365,6 +381,8 @@ function renderLayout({
   content,
   reading = false,
   showProgress = false,
+  noindex = false,
+  skipAnalytics = false,
 }) {
   const suffixedTitle = `${title} | ${config.siteName}`;
   const fullTitle =
@@ -398,7 +416,7 @@ function renderLayout({
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escapeHtml(fullTitle)}</title>
   <meta name="description" content="${escapeHtml(description)}">
-  <link rel="canonical" href="${escapeHtml(canonicalUrl)}">
+  ${noindex ? '<meta name="robots" content="noindex, nofollow">\n  ' : ""}<link rel="canonical" href="${escapeHtml(canonicalUrl)}">
   <meta property="og:type" content="${canonicalPath.startsWith("/posts/") ? "article" : "website"}">
   <meta property="og:site_name" content="${escapeHtml(config.siteName)}">
   <meta property="og:title" content="${escapeHtml(fullTitle)}">
@@ -415,7 +433,7 @@ function renderLayout({
     (function(){try{var t=localStorage.getItem('theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
   </script>
   <link rel="stylesheet" href="/assets/styles.css">
-  ${schemaHtml}${gaSnippet()}
+  ${schemaHtml}${skipAnalytics ? "" : `${gaSnippet()}${cfAnalyticsSnippet()}`}
 </head>
 <body>
   ${showProgress ? '<div class="reading-progress" id="readingProgress" aria-hidden="true"></div>' : ""}
@@ -1369,6 +1387,72 @@ function build() {
     })
   );
   sitemapUrls.push({ loc: `${SITE_URL}/privacy/`, lastmod: STATIC_TRUST_LASTMOD });
+
+  // 5b. Owner self-visit opt-out toggle page (noindex, excluded from sitemap.xml & llms.txt)
+  writeFileSafe(
+    path.join(DIST_DIR, "no-track", "index.html"),
+    renderLayout({
+      title: "Self-Visit Opt-Out",
+      description: `Local browser opt-out switch for ${config.siteName} Cloudflare Web Analytics.`,
+      canonicalPath: "/no-track/",
+      reading: true,
+      noindex: true,
+      skipAnalytics: true,
+      content: `
+        <article class="prose">
+          <h1>Self-Visit Analytics Opt-Out</h1>
+          <p>Toggle <code>localStorage.cf_no_track</code> on this browser so your own desktop or mobile previews are excluded from Cloudflare Web Analytics.</p>
+          <div id="noTrackCard" style="margin:1.5rem 0;padding:1.25rem 1.5rem;border:1px solid var(--border, #d8d5cf);border-radius:14px;background:var(--surface, rgba(127,127,127,0.06));">
+            <p style="margin:0 0 0.5rem;font-size:0.95rem;opacity:0.8;">Current Host: <code id="noTrackHost">—</code></p>
+            <p id="noTrackStatus" style="margin:0 0 1rem;font-size:1.05rem;font-weight:600;">Checking local storage...</p>
+            <div style="display:flex;gap:0.75rem;flex-wrap:wrap;">
+              <button type="button" id="noTrackToggleBtn" style="padding:0.65rem 1.2rem;border-radius:10px;border:none;background:var(--accent, #5b3df5);color:#fff;font-size:0.95rem;font-weight:600;cursor:pointer;">Toggle Opt-Out</button>
+              <a href="/" style="display:inline-flex;align-items:center;padding:0.65rem 1rem;border-radius:10px;border:1px solid var(--border, #d8d5cf);text-decoration:none;font-size:0.95rem;">Back to Home</a>
+            </div>
+          </div>
+          <p style="font-size:0.9rem;opacity:0.8;">Guard rules: Cloudflare beacon loads only when <code>window.location.hostname === 'aiworkflownotes.com'</code> and <code>localStorage.getItem('cf_no_track') !== '1'</code>. This page itself never loads the beacon and carries <code>noindex, nofollow</code>.</p>
+        </article>
+        <script>
+          (function(){
+            var KEY = 'cf_no_track';
+            var hostEl = document.getElementById('noTrackHost');
+            var statusEl = document.getElementById('noTrackStatus');
+            var btn = document.getElementById('noTrackToggleBtn');
+            var params = new URLSearchParams(window.location.search);
+            try {
+              if (params.get('enable') === '1') localStorage.setItem(KEY, '1');
+              if (params.get('disable') === '1') localStorage.removeItem(KEY);
+            } catch (e) {}
+            function render() {
+              hostEl.textContent = window.location.hostname || '(local file)';
+              var optedOut = false;
+              try { optedOut = localStorage.getItem(KEY) === '1'; } catch (e) {}
+              if (optedOut) {
+                statusEl.textContent = 'Opt-out ENABLED (cf_no_track = 1) — this browser will NOT be tracked.';
+                btn.textContent = 'Disable Opt-Out (Resume Tracking)';
+              } else {
+                statusEl.textContent = 'Opt-out DISABLED — visits on aiworkflownotes.com WILL be tracked.';
+                btn.textContent = 'Enable Opt-Out (Exclude This Browser)';
+              }
+            }
+            btn.addEventListener('click', function(){
+              try {
+                if (localStorage.getItem(KEY) === '1') {
+                  localStorage.removeItem(KEY);
+                } else {
+                  localStorage.setItem(KEY, '1');
+                }
+              } catch (e) {
+                alert('localStorage is unavailable in this browser context.');
+              }
+              render();
+            });
+            render();
+          })();
+        </script>
+      `,
+    })
+  );
 
   // 6. robots.txt
   const robotsTxt = `User-agent: *
