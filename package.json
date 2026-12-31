@@ -6,6 +6,8 @@
   "scripts": {
     "build": "node build.mjs",
     "verify": "node verify.mjs",
-    "dev": "node serve.mjs"
+    "dev": "node serve.mjs",
+    "indexnow": "node indexnow.mjs",
+    "indexnow:wait": "node indexnow.mjs --wait"
   }
 }

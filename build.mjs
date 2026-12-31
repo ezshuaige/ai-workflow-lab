@@ -1433,6 +1433,15 @@ ${posts
 `;
   writeFileSafe(path.join(DIST_DIR, "rss.xml"), rssXml);
 
+  // 10. IndexNow key verification file (Bing / Yandex automatic indexing)
+  const indexNowKey = String(config.indexNowKey || "").trim();
+  if (indexNowKey) {
+    if (!/^[a-zA-Z0-9-]{8,128}$/.test(indexNowKey)) {
+      throw new Error(`Invalid indexNowKey in site.config.json: ${indexNowKey}`);
+    }
+    writeFileSafe(path.join(DIST_DIR, `${indexNowKey}.txt`), indexNowKey);
+  }
+
   const distCheck = verifyDist({
     postsDir: POSTS_DIR,
     distDir: DIST_DIR,
